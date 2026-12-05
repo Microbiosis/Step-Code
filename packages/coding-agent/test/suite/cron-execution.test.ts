@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@step-harness/providers";
 import { describe, expect, it, vi } from "vitest";
 import { collectSkillInstructions, readSavedSkillInstructions } from "../../src/core/compaction/skill-instructions.ts";
@@ -61,14 +61,14 @@ describe("scheduled execution", () => {
 			"user text",
 		].join("\n\n");
 		const retained = collectSkillInstructions([{ role: "user", content: text, timestamp: 1 }]);
-		expect(retained).toEqual([{ location: "/skills/invoked.md", content: "Invoked body." }]);
+		expect(retained).toEqual([{ location: resolve("/skills/invoked.md"), content: "Invoked body." }]);
 		const mixed = [
 			'<skill name="first" location="/skills/first.md" encoding="xml">\nFirst.\n</skill>',
 			'<skill name="pasted" location="/skills/pasted.md">\nPasted body.\n</skill>',
 			"task",
 		].join("\n\n");
 		expect(collectSkillInstructions([{ role: "user", content: mixed, timestamp: 1 }])).toEqual([
-			{ location: "/skills/first.md", content: "First." },
+			{ location: resolve("/skills/first.md"), content: "First." },
 		]);
 	});
 

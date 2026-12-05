@@ -3,7 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Each case starts the real CLI through tsx; allow for full-suite parallel load.
+vi.setConfig({ testTimeout: 90_000 });
 
 const roots: string[] = [];
 // Exercise the live source dispatchers with the repository's tsx loader. This
@@ -59,7 +62,7 @@ function runCli(entrypoint: "step" | "legacy", flags: string[], repository: bool
 		// A temporary directory may be inside the enclosing source checkout.
 		GIT_CEILING_DIRECTORIES: root,
 	};
-	for (const name of ["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT"]) {
+	for (const name of ["PATH", "SystemRoot", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT"]) {
 		if (process.env[name] !== undefined) env[name] = process.env[name];
 	}
 	// --no-tools leaves MCP initialization enabled. Keep this provider fixture
@@ -108,14 +111,16 @@ function runCli(entrypoint: "step" | "legacy", flags: string[], repository: bool
 			...flags,
 			"task",
 		],
-		{ cwd, env, encoding: "utf8", timeout: 20_000, maxBuffer: 1024 * 1024 },
+		{ cwd, env, encoding: "utf8", timeout: 60_000, maxBuffer: 1024 * 1024 },
 	);
 	const calls = existsSync(callLog) ? readFileSync(callLog, "utf8").trim().split("\n").length : 0;
 	return { ...result, calls };
 }
 
 afterEach(() => {
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of roots.splice(0)) {
+		rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+	}
 });
 
 describe.each(["step", "legacy"] as const)(

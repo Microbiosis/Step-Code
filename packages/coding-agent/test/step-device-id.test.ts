@@ -20,7 +20,9 @@ describe("Step device id", () => {
 			expect(first.deviceId).toMatch(/^[0-9a-f-]{36}$/u);
 			expect(second).toEqual({ deviceId: first.deviceId, created: false });
 			expect(await readStepDeviceId(root)).toBe(first.deviceId);
-			expect((await stat(resolveStepDeviceIdPath(root))).mode & 0o777).toBe(0o600);
+			if (process.platform !== "win32") {
+				expect((await stat(resolveStepDeviceIdPath(root))).mode & 0o777).toBe(0o600);
+			}
 		} finally {
 			await rm(root, { recursive: true, force: true });
 		}
@@ -54,6 +56,6 @@ describe("Step device id", () => {
 				HOME: "/tmp/step-home",
 				STEPCODE_CONFIG_DIR: ".step-custom",
 			}),
-		).toBe("/tmp/step-home/.step-custom");
+		).toBe(join("/tmp/step-home", ".step-custom"));
 	});
 });

@@ -34,7 +34,8 @@ describe("issue #7253: manual compaction during an active response", () => {
 		});
 
 		const harness = await createHarness({
-			models: [{ id: "faux-1", contextWindow: 1000, maxTokens: 1000 }],
+			// Keep automatic threshold compaction out of this manual-compaction race.
+			models: [{ id: "faux-1", contextWindow: 100_000, maxTokens: 1000 }],
 			settings: { compaction: { contextProjection: "off", enabled: true, reserveTokens: 200, keepRecentTokens: 2 } },
 			tools: [createNoopTool()],
 			extensionFactories: [

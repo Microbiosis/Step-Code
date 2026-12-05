@@ -1255,7 +1255,9 @@ test("an oversized final output is saved to disk and the notification keeps its 
 		expect(content).toMatch(
 			/^<agent-notification lane="lane_[0-9a-f]{8}" tasks="1">Lane lane_[0-9a-f]{8} finished: 1 completed\./u,
 		);
-		expect(content).toContain(`Full output: &quot;${join(sessionDir, "tool-output")}`);
+		// The notification quotes the retained path with JSON.stringify, which escapes Windows separators.
+		const quotedRetainedDirectory = JSON.stringify(join(sessionDir, "tool-output")).slice(1, -1);
+		expect(content).toContain(`Full output: &quot;${quotedRetainedDirectory}`);
 		expect(content).toContain("TAIL");
 		expect(content.length).toBeLessThan(60_000);
 	} finally {

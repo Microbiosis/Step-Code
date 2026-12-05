@@ -1,7 +1,7 @@
 import { chmodSync, existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { SessionManager } from "../src/core/session-manager.ts";
 import { runMigrations } from "../src/migrations.ts";
@@ -47,8 +47,8 @@ describe("Step Pi storage wrappers", () => {
 		const expectedDir = join(agentDir, "sessions", safeCwd);
 
 		expect(manager.getSessionDir()).toBe(expectedDir);
-		expect(manager.getSessionFile()?.startsWith(`${expectedDir}/`)).toBe(true);
-		expect(manager.getSessionFile()).not.toContain(`${join(root, ".pi")}/`);
+		expect(manager.getSessionFile()?.startsWith(`${expectedDir}${sep}`)).toBe(true);
+		expect(manager.getSessionFile()).not.toContain(`${join(root, ".pi")}${sep}`);
 		expect(existsSync(join(root, ".pi"))).toBe(false);
 	});
 
@@ -103,7 +103,7 @@ describe("Step Pi storage wrappers", () => {
 		const manager = createStepSessionManager(cwd, { sessionDir });
 
 		expect(manager.getSessionDir()).toBe(sessionDir);
-		expect(manager.getSessionFile()?.startsWith(`${sessionDir}/`)).toBe(true);
+		expect(manager.getSessionFile()?.startsWith(`${sessionDir}${sep}`)).toBe(true);
 	});
 
 	test("resolves managed fd/rg binaries lazily from the active Step agent directory", async () => {
@@ -117,7 +117,7 @@ describe("Step Pi storage wrappers", () => {
 		await copyFile(process.execPath, rgPath);
 
 		expect(getToolPath("rg", agentDir)).toBe(rgPath);
-		expect(getToolPath("rg", agentDir)).not.toContain(`${join(root, ".pi")}/`);
+		expect(getToolPath("rg", agentDir)).not.toContain(`${join(root, ".pi")}${sep}`);
 	});
 
 	test("keeps all native session operations inside the Step namespace", async () => {
@@ -149,8 +149,8 @@ describe("Step Pi storage wrappers", () => {
 			agentDir: stepAgentDir,
 			newSession: { id: "step-fork" },
 		});
-		expect(fork.getSessionDir()).toContain(`${join(stepAgentDir, "sessions")}/`);
-		expect(fork.getSessionDir()).not.toContain(`${join(root, ".pi")}/`);
+		expect(fork.getSessionDir()).toContain(`${join(stepAgentDir, "sessions")}${sep}`);
+		expect(fork.getSessionDir()).not.toContain(`${join(root, ".pi")}${sep}`);
 	});
 
 	test("keeps colliding project paths out of each other's session listings", async () => {
@@ -234,7 +234,7 @@ describe("Step Pi storage wrappers", () => {
 		);
 		expect(factory.continueRecent(firstCwd).getSessionId()).toBe("factory-source");
 		expect(factory.inMemory(firstCwd).getSessionFile()).toBeUndefined();
-		expect(fork.getSessionDir()).not.toContain(`${join(root, ".pi")}/`);
+		expect(fork.getSessionDir()).not.toContain(`${join(root, ".pi")}${sep}`);
 	});
 
 	test("honors the Step agent environment without mutating Pi's environment", async () => {
@@ -247,7 +247,7 @@ describe("Step Pi storage wrappers", () => {
 		vi.stubEnv("PI_CODING_AGENT_DIR", join(root, ".pi", "agent"));
 
 		const manager = StepSessionManager.create(cwd, { newSession: { id: "env-step" } });
-		expect(manager.getSessionDir()).toContain(`${join(agentDir, "sessions")}/`);
+		expect(manager.getSessionDir()).toContain(`${join(agentDir, "sessions")}${sep}`);
 		expect(process.env.PI_CODING_AGENT_DIR).toBe(join(root, ".pi", "agent"));
 	});
 

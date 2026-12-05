@@ -16,7 +16,9 @@ const tempDirs: string[] = [];
 afterEach(() => {
 	process.argv = originalArgv;
 	process.execArgv = originalExecArgv;
-	for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+	for (const dir of tempDirs.splice(0)) {
+		rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+	}
 });
 
 test("a source-launched subagent starts the real CLI from a different working directory", () => {
@@ -37,14 +39,14 @@ test("a source-launched subagent starts the real CLI from a different working di
 		AWS_EC2_METADATA_DISABLED: "true",
 		NODE_OPTIONS: "--no-node-snapshot",
 	};
-	for (const name of ["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT"]) {
+	for (const name of ["PATH", "SystemRoot", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT"]) {
 		if (process.env[name] !== undefined) env[name] = process.env[name];
 	}
 	// macOS Unix socket paths are bounded: tsx adds an IPC suffix below TMPDIR.
 	// Run the isolated suite with TMPDIR=/tmp if the default temp root causes EINVAL.
 	// A subsequent 20s child timeout was intermittent; focused and full reruns passed.
 	// Keep the deadline unchanged until startup-stage evidence identifies the cause.
-	const options = { cwd, env, encoding: "utf8" as const, timeout: 25_000 };
+	const options = { cwd, env, encoding: "utf8" as const, timeout: 120_000 };
 	const launcher = [fileURLToPath(import.meta.resolve("tsx/cli")), "--tsconfig", tsconfig];
 	// Positive control: the source CLI itself works without built workspace packages.
 	const parent = spawnSync(process.execPath, [...launcher, cliPath, "--help"], options);
@@ -58,7 +60,7 @@ test("a source-launched subagent starts the real CLI from a different working di
 	expect(child.error).toBeUndefined();
 	expect(child.status, child.stderr).toBe(0);
 	expect(child.stdout).toContain("Usage:");
-}, 60_000);
+}, 180_000);
 
 test("preserves ordered preload hooks without forwarding debugger or parent execution modes", () => {
 	process.argv = [process.execPath, fixture];

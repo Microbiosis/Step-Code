@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import * as settingsManager from "../src/core/settings-manager.ts";
@@ -47,7 +47,7 @@ describe("Step credential compatibility", () => {
 
 	test("resolves the canonical auth file at the Step root", () => {
 		const env = { STEP_CODING_AGENT_DIR: "/tmp/stepcode-agent" };
-		expect(getStepAuthPath(env)).toBe("/tmp/auth.json");
+		expect(getStepAuthPath(env)).toBe(resolve("/tmp/auth.json"));
 	});
 
 	test("keeps the credential inside the namespace when the agent directory is relative", () => {
@@ -62,7 +62,7 @@ describe("Step credential compatibility", () => {
 			HOME: "/tmp/step-home",
 			PI_CODING_AGENT_DIR: "/tmp/pi-agent",
 		};
-		expect(getStepAuthPath(env)).toBe("/tmp/step-home/.stepcode/auth.json");
+		expect(getStepAuthPath(env)).toBe(join("/tmp/step-home", ".stepcode", "auth.json"));
 	});
 
 	test("migrates a pi-shaped credential into the canonical Step path", async () => {

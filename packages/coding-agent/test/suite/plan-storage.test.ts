@@ -151,7 +151,7 @@ test.each([false, true])(
 		const announcement = harness.session.messages.find(
 			(message) => message.role === "custom" && message.customType === "step-plan-mode",
 		);
-		expect(JSON.stringify(announcement)).toContain(planPath);
+		expect(announcement && getMessageText(announcement)).toContain(planPath);
 		expect(getMessageText(tools[2].result)).toContain("caller must gate approval externally");
 		expect(getMessageText(tools[2].result)).toContain("Check the parser and tests.");
 		expect(tools[2].result.details).toMatchObject({ outcome: "approved", approvalSource: "external" });

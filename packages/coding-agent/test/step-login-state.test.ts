@@ -93,7 +93,9 @@ describe("step login state storage", () => {
 		await saveStepLoginState(stored(), env);
 		expect(readStepLoginState(env)).toMatchObject({ profile: "step_plan", appId: "10300", deviceId: "device-1" });
 		// A refresh token lives here, so the mode is part of the contract.
-		expect(statSync(getStepLoginStatePath(env)).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") {
+			expect(statSync(getStepLoginStatePath(env)).mode & 0o777).toBe(0o600);
+		}
 	});
 
 	it("treats an unreadable or wrongly shaped file as no session", async () => {

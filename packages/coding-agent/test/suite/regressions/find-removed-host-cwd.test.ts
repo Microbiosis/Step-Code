@@ -32,8 +32,9 @@ describe("find with a removed host cwd", () => {
 		rmSync(tempRoot, { recursive: true, force: true });
 	});
 
-	// Skip rather than let ensureTool download fd during a unit test.
-	it.skipIf(getToolPath("fd") === null)("matches path globs through fd", async () => {
+	// Windows refuses to remove a process's current directory, so this POSIX-only
+	// state cannot be constructed there. Also skip rather than download fd in a unit test.
+	it.skipIf(process.platform === "win32" || getToolPath("fd") === null)("matches path globs through fd", async () => {
 		const removedCwd = join(tempRoot, "removed-host-cwd");
 		mkdirSync(removedCwd);
 		process.chdir(removedCwd);

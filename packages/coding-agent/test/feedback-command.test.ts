@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { Writable } from "node:stream";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { resolveStepDeviceIdPath } from "../src/step/device-id.ts";
@@ -224,7 +224,7 @@ describe("feedback command interaction", () => {
 			"Feedback: ",
 			"Submit feedback? [y/N] ",
 		]);
-		expect(stdout.text()).toContain("Diagnostics: logs/");
+		expect(stdout.text()).toContain(`Diagnostics: logs${sep}`);
 		const submission = JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)) as {
 			diagnostics: { lines: string[]; truncated: boolean };
 		};
@@ -243,7 +243,12 @@ describe("feedback command interaction", () => {
 		const root = await makeRoot();
 		const diagnosticsDir = join(root, "diagnostics");
 		await mkdir(diagnosticsDir, { recursive: true });
-		const fileName = "input-trace-\u001b[31msecret\u001b[0m\rspoof\nline.jsonl";
+		// Windows rejects C0 controls in file names, so the C1 range carries the same
+		// terminal-control threat there.
+		const isWindows = process.platform === "win32";
+		const fileName = isWindows
+			? "input-trace-\u009b31msecret\u009b0m\u0085line.jsonl"
+			: "input-trace-\u001b[31msecret\u001b[0m\rspoof\nline.jsonl";
 		await writeFile(join(diagnosticsDir, fileName), "safe trace line\n");
 		const stdout = captureOutput();
 		const stderr = captureOutput();
@@ -263,14 +268,17 @@ describe("feedback command interaction", () => {
 			fetchImpl,
 		});
 
-		const safePath = "diagnostics/input-trace-\\x1b[31msecret\\x1b[0m\\rspoof\\nline.jsonl";
+		const safeName = isWindows
+			? "input-trace-\\x9b31msecret\\x9b0m\\x85line.jsonl"
+			: "input-trace-\\x1b[31msecret\\x1b[0m\\rspoof\\nline.jsonl";
+		const safePath = `diagnostics${sep}${safeName}`;
 		expect(exitCode).toBe(0);
 		// The path is only shown in the preview, and never with terminal controls.
 		expect(question.mock.calls.map(([query]) => String(query))).not.toContain(expect.stringContaining("input-trace"));
 		expect(stdout.text()).toContain(`Diagnostics: ${safePath} —`);
 		expect(stdout.text()).not.toContain("\u001b");
 		expect(stdout.text()).not.toContain("\r");
-		expect(stdout.text()).not.toContain("\nline.jsonl");
+		expect(stdout.text()).not.toContain(isWindows ? "\u0085line.jsonl" : "\nline.jsonl");
 		expect(fetchImpl).toHaveBeenCalledOnce();
 		expect(stderr.text()).toBe("");
 	});

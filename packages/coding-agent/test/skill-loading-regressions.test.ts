@@ -86,8 +86,12 @@ describe("skill loading regressions", () => {
 		const ignoredSkill = putSkill(join(group, "deeper", "audit-skill"));
 		writeFileSync(join(group, ".gitignore"), "SKILL.md\n");
 		// Independent reference for the expected ignore semantics.
+		// -z with --stdin returns the raw path: Git quotes Windows separators otherwise.
 		expect(
-			execFileSync("git", ["-C", root, "check-ignore", "--no-index", ignoredSkill], { encoding: "utf8" }).trim(),
+			execFileSync("git", ["-C", root, "check-ignore", "--no-index", "--stdin", "-z"], {
+				encoding: "utf8",
+				input: `${ignoredSkill}\0`,
+			}).split("\0")[0],
 		).toBe(ignoredSkill);
 		const loader = resourceLoader(cwd, agentDir);
 		await loader.reload();

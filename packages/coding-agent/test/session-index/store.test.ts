@@ -9,7 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { projectEntry } from "../../src/core/session-index/projector.ts";
@@ -209,7 +209,8 @@ describe("SessionIndexStore", () => {
 
 	it("matches SessionManager.listAll for list fields", async () => {
 		const sessionDir = join(root, "--work-app--");
-		const manager = SessionManager.create("/work/app", sessionDir);
+		const cwd = resolve("/work/app");
+		const manager = SessionManager.create(cwd, sessionDir);
 		manager.appendMessage({ role: "user", content: "hello index", timestamp: NOW });
 		manager.appendMessage({
 			role: "assistant",
@@ -233,7 +234,7 @@ describe("SessionIndexStore", () => {
 		for (const path of plan.toSync) store.syncFile(path);
 
 		const [expected] = await SessionManager.listAll(sessionDir);
-		const [actual] = store.listSessions({ limit: 10, cwd: "/work/app" }).sessions;
+		const [actual] = store.listSessions({ limit: 10, cwd }).sessions;
 		const { allMessagesText: _ignored, ...expectedFields } = expected!;
 		expect(actual).toEqual(expectedFields);
 	});

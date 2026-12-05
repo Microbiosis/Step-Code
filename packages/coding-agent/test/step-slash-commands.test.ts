@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 import type { Component, TUI } from "@step-harness/pi-tui";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ExtensionAPI, ExtensionCommandContext } from "../src/core/extensions/types.ts";
@@ -615,10 +615,13 @@ describe("Step Pi slash command adapters", () => {
 		temporaryRoots.push(root);
 		const diagnosticsDir = join(root, "diagnostics");
 		await mkdir(diagnosticsDir, { recursive: true });
-		await writeFile(
-			join(diagnosticsDir, "input-trace-line\nbreak-\x1b[2JOWNED.jsonl"),
-			'{"src":"note","text":"failed"}\n',
-		);
+		// Windows rejects C0 controls in file names, so the C1 range carries the same
+		// terminal-control threat there.
+		const isWindows = process.platform === "win32";
+		const fileName = isWindows
+			? "input-trace-line\u0085break-\u009b2JOWNED.jsonl"
+			: "input-trace-line\nbreak-\x1b[2JOWNED.jsonl";
+		await writeFile(join(diagnosticsDir, fileName), '{"src":"note","text":"failed"}\n');
 		vi.stubEnv("STEPCODE_STORAGE_ROOT_DIR", root);
 		vi.stubEnv("STEPCODE_FEEDBACK_ENDPOINT", "https://feedback.test/feedback");
 		vi.stubGlobal("fetch", vi.fn<typeof fetch>());
@@ -643,10 +646,17 @@ describe("Step Pi slash command adapters", () => {
 
 		// The filename only reaches the consent preview, where controls are escaped.
 		const preview = String(confirm.mock.calls[0]?.[1]);
-		expect(preview).not.toContain("\x1b[2JOWNED");
-		expect(preview).not.toContain("line\nbreak");
-		expect(preview).toContain("line\\nbreak");
-		expect(preview).toContain("\\x1b[2JOWNED.jsonl");
+		if (isWindows) {
+			expect(preview).not.toContain("\u009b2JOWNED");
+			expect(preview).not.toContain("line\u0085break");
+			expect(preview).toContain("line\\x85break");
+			expect(preview).toContain("\\x9b2JOWNED.jsonl");
+		} else {
+			expect(preview).not.toContain("\x1b[2JOWNED");
+			expect(preview).not.toContain("line\nbreak");
+			expect(preview).toContain("line\\nbreak");
+			expect(preview).toContain("\\x1b[2JOWNED.jsonl");
+		}
 		expect(confirm).toHaveBeenCalledOnce();
 	});
 
@@ -698,7 +708,7 @@ describe("Step Pi slash command adapters", () => {
 		const finalPreview = String(confirm.mock.calls[0]?.[1]);
 		const diagnosticsContent = body.diagnostics.lines.join("\n");
 		expect(confirm.mock.calls[0]?.[0]).toBe("Submit feedback?");
-		expect(finalPreview).toContain(`Diagnostics: logs/${basename(devLogPath)}`);
+		expect(finalPreview).toContain(`Diagnostics: logs${sep}${basename(devLogPath)}`);
 		expect(finalPreview).toContain(
 			`${Buffer.byteLength(diagnosticsContent, "utf8")} bytes, ${body.diagnostics.lines.length} lines, truncated: ${body.diagnostics.truncated ? "yes" : "no"}`,
 		);

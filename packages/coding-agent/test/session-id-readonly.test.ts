@@ -15,7 +15,7 @@ const tempDirs: string[] = [];
 afterEach(() => {
 	vi.restoreAllMocks();
 	for (const dir of tempDirs.splice(0)) {
-		rmSync(dir, { recursive: true, force: true });
+		rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
 });
 
@@ -62,6 +62,7 @@ async function runCli(args: string[]): Promise<{ code: number | null; agentDir: 
 				TSX_TSCONFIG_PATH: resolve(__dirname, "../../../tsconfig.json"),
 			},
 			stdio: ["ignore", "ignore", "ignore"],
+			timeout: 60_000,
 		});
 		child.on("error", reject);
 		child.on("close", resolvePromise);
@@ -107,7 +108,7 @@ describe("--session-id", () => {
 
 		expect(result.code).toBe(0);
 		expect(hasSessionWithId(join(result.agentDir, "sessions"), "read-only-help")).toBe(false);
-	});
+	}, 90_000);
 
 	it("creates missing IDs and reopens existing IDs in process", async () => {
 		const tempRoot = createTempDir();

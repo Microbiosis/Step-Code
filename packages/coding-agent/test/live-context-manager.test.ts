@@ -66,7 +66,7 @@ describe("live context manager", () => {
 		expect(index).toContain("body starts at line");
 		expect(index).not.toContain("preserve the public API");
 		expect(index).not.toContain("obsolete diagnostic observation\n".repeat(20));
-		expect(manager.guidance()).toContain(status.indexPath);
+		expect(manager.guidance()).toContain(JSON.stringify(status.indexPath));
 	});
 	it("prioritizes task completion when the host handles automatic context maintenance", () => {
 		const { manager } = fixture();
@@ -75,8 +75,8 @@ describe("live context manager", () => {
 		expect(guidance).toContain("finish task tracking and return the final answer");
 		expect(guidance).toContain("Do not inspect or edit the mirror solely to wrap up a completed task");
 		expect(guidance).not.toContain("Summarize obsolete observations at completed subtasks");
-		expect(guidance).toContain(manager.status().path);
-		expect(guidance).toContain(manager.status().indexPath);
+		expect(guidance).toContain(JSON.stringify(manager.status().path));
+		expect(guidance).toContain(JSON.stringify(manager.status().indexPath));
 		expect(guidance).toContain("retaining exact errors, decisions, failed approaches, and next actions");
 	});
 	it("retains the full editing instructions for manual context management", () => {

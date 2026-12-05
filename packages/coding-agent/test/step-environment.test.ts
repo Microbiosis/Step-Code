@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { getStepDefaultTheme } from "../src/step/defaults.ts";
 import { applyStepEnvironment, isStepEntrypoint, resolveStepSessionDir } from "../src/step/environment.ts";
@@ -86,6 +87,6 @@ describe("Step early environment", () => {
 			STEP_CODING_AGENT_DIR: "/tmp/step-agent",
 		};
 
-		expect(resolveStepSessionDir(env)).toBe("/tmp/step-agent/sessions");
+		expect(resolveStepSessionDir(env)).toBe(join("/tmp/step-agent", "sessions"));
 	});
 });
