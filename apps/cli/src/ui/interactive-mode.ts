@@ -1569,15 +1569,14 @@ export class InteractiveMode {
 	// =========================================================================
 
 	private formatDisplayPath(p: string): string {
-		const home = os.homedir();
-		let result = p;
-
-		// Replace home directory with ~
-		if (result.startsWith(home)) {
-			result = `~${result.slice(home.length)}`;
-		}
-
-		return result;
+		const home = path.resolve(os.homedir());
+		const absolutePath = path.resolve(p);
+		const relativePath = path.relative(home, absolutePath);
+		const isInsideHome =
+			relativePath === "" ||
+			(relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath));
+		if (!isInsideHome) return p;
+		return relativePath === "" ? "~" : `~/${relativePath.split(path.sep).join("/")}`;
 	}
 
 	private formatExtensionDisplayPath(path: string): string {

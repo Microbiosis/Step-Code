@@ -3,7 +3,7 @@
  */
 
 import { homedir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import type {
 	PackageSource,
 	PathMetadata,
@@ -47,6 +47,10 @@ const RESOURCE_TYPE_LABELS: Record<ResourceType, string> = {
 	prompts: "Prompts",
 	themes: "Themes",
 };
+
+function toPosixPath(value: string): string {
+	return value.split(sep).join("/");
+}
 
 interface ResourceItem {
 	path: string;
@@ -560,7 +564,7 @@ class ResourceList implements Component, Focusable {
 		// Filter out existing patterns for this resource
 		const updated = current.filter((p) => {
 			const stripped = p.startsWith("!") || p.startsWith("+") || p.startsWith("-") ? p.slice(1) : p;
-			return stripped !== pattern;
+			return toPosixPath(stripped) !== pattern;
 		});
 
 		if (enabled) {
@@ -625,7 +629,7 @@ class ResourceList implements Component, Focusable {
 		// Filter out existing patterns for this resource
 		const updated = current.filter((p) => {
 			const stripped = p.startsWith("!") || p.startsWith("+") || p.startsWith("-") ? p.slice(1) : p;
-			return stripped !== pattern;
+			return toPosixPath(stripped) !== pattern;
 		});
 
 		if (enabled) {
@@ -731,7 +735,7 @@ class ResourceList implements Component, Focusable {
 		}
 		const pattern = this.getPackageResourcePattern(item);
 		const updated = ((pkg[item.resourceType] ?? []) as string[]).filter(
-			(entry) => this.getPatternEntryTarget(entry) !== pattern,
+			(entry) => toPosixPath(this.getPatternEntryTarget(entry)) !== pattern,
 		);
 		if (state !== "inherit") updated.push(`${state === "load" ? "+" : "-"}${pattern}`);
 		(pkg as Record<string, unknown>)[item.resourceType] = updated.length > 0 ? updated : undefined;
@@ -779,7 +783,7 @@ class ResourceList implements Component, Focusable {
 		if (entries.length === 0 && emptyArrayIsUnload) return "unload";
 		let state: ProjectOverrideState = "inherit";
 		for (const entry of entries) {
-			if (!patterns.has(this.getPatternEntryTarget(entry))) continue;
+			if (!patterns.has(toPosixPath(this.getPatternEntryTarget(entry)))) continue;
 			if (entry.startsWith("!") || entry.startsWith("-")) state = "unload";
 			else state = "load";
 		}
@@ -799,20 +803,22 @@ class ResourceList implements Component, Focusable {
 
 	private getTopLevelOverridePatterns(item: ResourceItem, scope: SettingsScope): Set<string> {
 		const baseDir = this.getTopLevelBaseDir(scope);
-		const patterns = new Set<string>([
-			this.getResourcePatternForScope(item, scope),
-			item.path,
-			relative(baseDir, item.path),
-		]);
-		if (item.metadata.baseDir) patterns.add(relative(item.metadata.baseDir, item.path));
+		const patterns = new Set<string>(
+			[
+				this.getResourcePatternForScope(item, scope),
+				item.path,
+				relative(baseDir, item.path),
+				...(item.metadata.baseDir ? [relative(item.metadata.baseDir, item.path)] : []),
+			].map(toPosixPath),
+		);
 		return patterns;
 	}
 
 	private getResourcePatternForScope(item: ResourceItem, scope: SettingsScope): string {
 		const sourceScope = this.getItemScope(item);
-		if (scope !== sourceScope) return item.path;
+		if (scope !== sourceScope) return toPosixPath(item.path);
 		const baseDir = item.metadata.baseDir ?? this.getTopLevelBaseDir(sourceScope);
-		return relative(baseDir, item.path);
+		return toPosixPath(relative(baseDir, item.path));
 	}
 
 	private createPackageOverrideSource(item: ResourceItem): PackageSource {
@@ -869,12 +875,12 @@ class ResourceList implements Component, Focusable {
 	private getResourcePattern(item: ResourceItem): string {
 		const scope = item.metadata.scope as "user" | "project";
 		const baseDir = item.metadata.baseDir ?? this.getTopLevelBaseDir(scope);
-		return relative(baseDir, item.path);
+		return toPosixPath(relative(baseDir, item.path));
 	}
 
 	private getPackageResourcePattern(item: ResourceItem): string {
 		const baseDir = item.metadata.baseDir ?? dirname(item.path);
-		return relative(baseDir, item.path);
+		return toPosixPath(relative(baseDir, item.path));
 	}
 }
 
