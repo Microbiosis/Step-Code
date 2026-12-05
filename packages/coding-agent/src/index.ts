@@ -777,6 +777,11 @@ export {
 	stepPermissionStateForPreset,
 } from "./step/permissions.ts";
 export {
+	type InstalledStepExternalAgent,
+	listInstalledExternalAgents,
+	type StepPluginExternalAgent,
+} from "./step/plugins.ts";
+export {
 	type CreateStepAgentSessionOptions,
 	type CreateStepAgentSessionServicesOptions,
 	createStepAgentSession,

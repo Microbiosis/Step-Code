@@ -6,7 +6,7 @@ Inherits the [root rules](../../AGENTS.md). This package is `@step-harness/cli`;
 
 - `src/main.ts`, `src/index.ts`: top-level composition and public entry point. `src/bun/stepcode.ts`: standalone binary entry point.
 - `src/args/`: argument definitions and mode selection. `src/commands/`: top-level commands. `src/bootstrap/`: environment, configuration, and extension composition.
-- `src/modes/`: routing for interactive, print, JSON, RPC, and SDK stdio, reusing coding-agent execution capabilities.
+- `src/modes/`: routing for interactive, print, JSON, RPC, SDK stdio, and external ACP agent clients.
 - `src/ui/`: interactive terminal host, runtime, and view; also read the [UI rules](src/ui/AGENTS.md).
 - `src/version.ts`, `assets/`: host version and terminal visual assets.
 
@@ -22,6 +22,6 @@ Inherits the [root rules](../../AGENTS.md). This package is `@step-harness/cli`;
 ## Validation and documentation
 
 - Run root `pnpm run check:layer-direction` and `pnpm run check:ui-layer`.
-- Run `pnpm exec vitest --run test/package-command-paths.test.ts` here; select further regressions from `test/` for mode or startup changes.
+- Run `pnpm exec vitest --run test/package-command-paths.test.ts test/acp-mode.test.ts test/acp-host.test.ts` here; select further regressions from `test/` for mode or startup changes.
 - For manual TUI checks, run root `./step-test.sh --no-env` and explicitly supply isolated user-resource directories. The script removes listed environment credentials but does not isolate local login or configuration. Validate built artifacts with the actual built binary.
 - Update [configuration](../../docs/step-configuration.md), the [rendering pipeline](../../docs/tui-rendering-pipeline.md), or coding-agent mode documentation as applicable.

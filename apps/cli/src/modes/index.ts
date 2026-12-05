@@ -8,6 +8,7 @@
  * the interactive TUI (./interactive.ts) the shell constructs directly.
  */
 
+export { type AcpModeIO, type AcpModeOptions, parseAcpArgs, runAcpMode } from "#modes/acp";
 export { InteractiveMode, type InteractiveModeOptions } from "#modes/interactive";
 export type { JsonAgentSessionEvent } from "#modes/json";
 export { type PrintModeOptions, runPrintMode } from "#modes/print";

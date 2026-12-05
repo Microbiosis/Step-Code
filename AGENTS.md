@@ -32,6 +32,7 @@ apps/
     src/bun/                   Standalone binary entry
     src/ui/                    UI host, runtime, and views
 packages/
+  acp-adapter/                 External Agent Client Protocol process and callback boundary
   agent-core/                  Generic Agent runtime
     src/harness/               Sessions, context, compaction, and generic tools
     src/search/                Generic search
@@ -72,10 +73,11 @@ Dependencies flow from product entry points toward foundational capabilities. Fo
 | Foundation | [contracts](packages/contracts/AGENTS.md) | In-process host/Agent interfaces, wire events, and framing | None; runtime dependencies must remain empty |
 | Foundation | [config](packages/config/AGENTS.md) | Product-neutral configuration migrations | None |
 | Adapter | [lark-adapter](packages/lark-adapter/AGENTS.md) | External Feishu/Lark protocol and SDK connection; used only by apps/cli | None |
+| Adapter | [acp-adapter](packages/acp-adapter/AGENTS.md) | External Agent Client Protocol process, stable v1 client, and host callbacks; used only by apps/cli | None |
 | Model runtime | [providers](packages/providers/AGENTS.md) | Providers, API dialects, model catalogs, credentials, and vendor adapters | telemetry |
 | Agent runtime | [agent-core](packages/agent-core/AGENTS.md) | The single Agent Loop, generic harness, session and context semantics | providers, telemetry |
 | Coding product | [coding-agent](packages/coding-agent/AGENTS.md) | Coding sessions, tool policies, extensions, orchestration, Step integrations, and themes | agent-core, providers, config, tui |
-| Application host | [apps/cli](apps/cli/AGENTS.md) | argv, startup composition, mode routing, process lifecycle, and interactive UI | coding-agent, agent-core, providers, config, tui, lark-adapter |
+| Application host | [apps/cli](apps/cli/AGENTS.md) | argv, startup composition, mode routing, process lifecycle, and interactive UI | coding-agent, agent-core, providers, config, tui, lark-adapter, acp-adapter |
 
 - Register new workspaces in `pnpm-workspace.yaml`, root `package.json`, and `scripts/workspace-registry.json`. Use the `@step-harness/*` scope for new internal packages.
 - Use public package entry points for cross-package calls. Do not depend on another package's `dist/` layout or bypass boundaries with deep source imports.

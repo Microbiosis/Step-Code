@@ -88,6 +88,7 @@ import { parseArgs, resolveAppMode, toPrintOutputMode } from "#args/index";
 import { loadStepStartupConfig } from "#bootstrap/config";
 import { createStepExtensionFactories } from "#bootstrap/extensions";
 import { captureRawStdout, sdkStdioRequested } from "#bootstrap/stdout-capture";
+import { parseAcpArgs, runAcpMode } from "#modes/acp";
 import { InteractiveMode, runPrintMode, runRpcMode } from "#modes/index";
 import { createSdkStdioMode } from "#modes/sdk-stdio";
 import {
@@ -364,6 +365,7 @@ const isTopLevelMcp = topLevelStepCommand === "mcp";
 const isTopLevelLogin = topLevelStepCommand === "login";
 const isTopLevelLoginStatus = isTopLevelLogin && process.argv[3] === "status";
 const isTopLevelLogout = topLevelStepCommand === "logout";
+const isTopLevelAcp = topLevelStepCommand === "acp";
 const isTopLevelFeedback = topLevelStepCommand === "feedback";
 const isTopLevelSessionIndex = topLevelStepCommand === "session-index";
 const topLevelAuthHelp = process.argv.slice(3).some((arg) => arg === "--help" || arg === "-h");
@@ -428,6 +430,10 @@ try {
 				process.stdout.write("Run `step login` to sign in again.\n");
 			}
 		}
+	} else if (isTopLevelAcp) {
+		const exitCode = await runAcpMode(parseAcpArgs(process.argv.slice(3)));
+		if (exitCode !== 0) process.exitCode = exitCode;
+		forceOneShotExit = true;
 	} else if (isTopLevelMcp) {
 		const args = process.argv.slice(3);
 		const subcommand = args[0] ?? "list";
