@@ -164,7 +164,7 @@ describe("read-only git-committed check", () => {
 			writeFileSync(join(cwd, `sensitive-${index}-${"x".repeat(180)}`), "private contents");
 		}
 		await expect(createGitCompletionCheck(cwd, new AbortController().signal)).rejects.toThrow(
-			"Completion check: git status failed (limit: 5s / 64 KiB).",
+			"Completion check: git status failed (limit: 15s / 64 KiB).",
 		);
 	});
 
