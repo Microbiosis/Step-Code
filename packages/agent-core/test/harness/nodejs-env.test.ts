@@ -281,12 +281,14 @@ describe("NodeExecutionEnv", () => {
 	it("executes commands in cwd with env overrides", async () => {
 		const root = createTempDir();
 		const env = new NodeExecutionEnv({ cwd: root });
+		const pwd = process.platform === "win32" ? "$(pwd -W)" : "$PWD";
 		const result = getOrThrow(
-			await env.exec('printf \'%s:%s\' "$PWD" "$NODE_ENV_TEST"', {
+			await env.exec(`printf '%s:%s' "${pwd}" "$NODE_ENV_TEST"`, {
 				env: { NODE_ENV_TEST: "ok" },
 			}),
 		);
-		expect(result).toEqual({ stdout: `${await realpath(root)}:ok`, stderr: "", exitCode: 0 });
+		const expectedRoot = (await realpath(root)).replaceAll("\\", "/");
+		expect(result).toEqual({ stdout: `${expectedRoot}:ok`, stderr: "", exitCode: 0 });
 	});
 
 	it.each([
@@ -408,7 +410,7 @@ describe("NodeExecutionEnv", () => {
 		}
 		expect(getOrThrow(await env.exists("started"))).toBe(true);
 		await env.cleanup();
-		await expect(withTimeout(execution, 3000)).resolves.toMatchObject({ ok: true });
+		await expect(withTimeout(execution, 10_000)).resolves.toMatchObject({ ok: true });
 	});
 
 	it("streams stdout and stderr chunks", async () => {

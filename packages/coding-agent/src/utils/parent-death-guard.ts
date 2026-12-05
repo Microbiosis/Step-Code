@@ -36,6 +36,7 @@ export interface ParentDeathGuard {
  */
 const SUPERVISOR_SOURCE = `
 import { spawn } from "node:child_process";
+import { win32 } from "node:path";
 
 const targets = new Map();
 let armed = true;
@@ -49,25 +50,29 @@ const signalGroup = (targetPid, signal) => {
   }
 };
 
-const taskkill = (targetPid, force) => {
+const taskkill = (targetPid, force) => new Promise((resolve) => {
   const root = process.env.SystemRoot || process.env.windir;
   const executable = root ? win32.join(root, "System32", "taskkill.exe") : "taskkill.exe";
+  const fallbackKill = () => {
+    try { process.kill(targetPid, "SIGKILL"); } catch {}
+  };
   try {
     const child = spawn(executable, [...(force ? ["/F"] : []), "/T", "/PID", String(targetPid)], {
       stdio: "ignore",
       windowsHide: true,
     });
-    const fallbackKill = () => {
-      try { process.kill(targetPid, "SIGKILL"); } catch {}
-    };
-    child.once("error", fallbackKill);
-    child.unref();
+    child.once("error", () => {
+      fallbackKill();
+      resolve();
+    });
+    child.once("close", () => resolve());
   } catch {
-    try { process.kill(targetPid, "SIGKILL"); } catch {}
+    fallbackKill();
+    resolve();
   }
-};
+});
 
-const terminate = () => {
+const terminate = async () => {
   if (!armed) return;
   armed = false;
   if (targets.size === 0) {
@@ -77,13 +82,14 @@ const terminate = () => {
   let maxGraceMs = 0;
   for (const { pid: targetPid, graceMs } of targets.values()) {
     maxGraceMs = Math.max(maxGraceMs, graceMs);
-    if (process.platform === "win32") taskkill(targetPid, false);
+    if (process.platform === "win32") void taskkill(targetPid, false);
     else signalGroup(targetPid, "SIGTERM");
   }
-  setTimeout(() => {
-    for (const { pid: targetPid } of targets.values()) {
-      if (process.platform === "win32") taskkill(targetPid, true);
-      else signalGroup(targetPid, "SIGKILL");
+  setTimeout(async () => {
+    if (process.platform === "win32") {
+      await Promise.all([...targets.values()].map(({ pid: targetPid }) => taskkill(targetPid, true)));
+    } else {
+      for (const { pid: targetPid } of targets.values()) signalGroup(targetPid, "SIGKILL");
     }
     clearInterval(keepAlive);
     process.exit(0);

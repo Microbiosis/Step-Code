@@ -122,18 +122,25 @@ function signalTree(pid: number, signal: NodeJS.Signals, snapshot?: TreeSnapshot
 	}
 }
 
-function spawnWindowsTaskkill(pid: number, force: boolean): void {
-	try {
-		const child: ChildProcess = spawn(
-			join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
-			[...(force ? ["/F"] : []), "/T", "/PID", String(pid)],
-			{ stdio: "ignore", detached: true, windowsHide: true },
-		);
-		// A failed spawn emits "error" asynchronously; consume it to avoid crashing Node.
-		child.once("error", () => {});
-	} catch {
-		// Ignore errors if taskkill fails.
-	}
+function windowsTaskkillArgs(pid: number, force: boolean): string[] {
+	return [...(force ? ["/F"] : []), "/T", "/PID", String(pid)];
+}
+
+/** Run taskkill and resolve only after the OS utility has finished. */
+function spawnWindowsTaskkill(pid: number, force: boolean): Promise<void> {
+	return new Promise((resolve) => {
+		try {
+			const child: ChildProcess = spawn(
+				join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
+				windowsTaskkillArgs(pid, force),
+				{ detached: true, stdio: "ignore", windowsHide: true },
+			);
+			child.once("error", () => resolve());
+			child.once("close", () => resolve());
+		} catch {
+			resolve();
+		}
+	});
 }
 
 /**
@@ -166,11 +173,20 @@ export function terminateProcessTreeGracefully(
 			resolve();
 		};
 		if (process.platform === "win32") {
-			spawnWindowsTaskkill(pid, false);
+			// Start the graceful attempt without awaiting it. The grace timer must
+			// still fire on time even if taskkill itself is slow.
+			void spawnWindowsTaskkill(pid, false).then(() => {
+				if (done) return;
+				try {
+					process.kill(pid, 0);
+				} catch {
+					finish();
+				}
+			});
 			timer = setTimeout(() => {
-				spawnWindowsTaskkill(pid, true);
-				finish();
+				void spawnWindowsTaskkill(pid, true).then(finish);
 			}, graceMs);
+			if (options.keepAlive !== true) timer.unref?.();
 		} else {
 			// One snapshot, used by both signals: after the SIGTERM the parent is usually gone, and a
 			// descendant that ignored it has already been reparented out of the tree.
@@ -196,7 +212,7 @@ export function terminateProcessTreeGracefully(
 export function killProcessTree(pid: number): void {
 	if (process.platform === "win32") {
 		// Use the trusted System32 executable so cleanup does not depend on PATH.
-		spawnWindowsTaskkill(pid, true);
+		void spawnWindowsTaskkill(pid, true);
 		return;
 	}
 	// `signalTree` already covers descendants that moved to their own group or session.

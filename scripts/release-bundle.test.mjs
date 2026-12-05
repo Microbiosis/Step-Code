@@ -23,6 +23,21 @@ function commandAvailable(command, ...args) {
 	return !result.error;
 }
 
+function resolveCommand(command) {
+	if (process.platform !== "win32") return command;
+	const result = spawnSync("where.exe", [command], { encoding: "utf8" });
+	return result.stdout?.split(/\r?\n/u).map((line) => line.trim()).find((line) => line.length > 0) ?? command;
+}
+
+const bashExecutable = resolveCommand("bash");
+const shExecutable = resolveCommand("sh");
+
+function toShellPath(path) {
+	if (process.platform !== "win32") return path;
+	const result = spawnSync("cygpath", ["-u", path], { encoding: "utf8" });
+	return result.stdout?.trim() || path.replaceAll("\\", "/");
+}
+
 // The execution tests below run the *shipped, unrendered* templates to prove the
 // not-configured guard trips. Any `STEP_*` override in the ambient environment
 // (CI sets STEP_RELEASE_BASE_URL globally) would supply a real base URL and skip
@@ -91,7 +106,7 @@ test(
 	() => {
 		// Running the shipped (unsubstituted) template must trip the guard before any
 		// network access, exiting non-zero with the documented message.
-		const result = spawnSync("bash", [shPath], { encoding: "utf8", env: unconfiguredEnv() });
+		const result = spawnSync(bashExecutable, [shPath], { encoding: "utf8", env: unconfiguredEnv() });
 		assert.notEqual(result.status, 0, "unrendered install.sh should exit non-zero");
 		assert.match(result.stderr, /release base URL was not configured/);
 	},
@@ -276,42 +291,46 @@ test(
 			return match[0];
 		});
 		const root = await mkdtemp(join(tmpdir(), "step-installer-path-"));
+		const shellRoot = toShellPath(root);
 		try {
 			const installDir = join(root, "custom-bin");
+			const shellInstallDir = `${shellRoot}/custom-bin`;
 			await mkdir(installDir);
 			await writeFile(join(installDir, "step"), "#!/bin/sh\nexit 0\n");
 			await chmod(join(installDir, "step"), 0o755);
 			await writeFile(join(root, ".zshrc"), "export USER_SETTING=keep\n");
 			const script = join(root, "test.sh");
+			const shellScript = `${shellRoot}/test.sh`;
 			await writeFile(script, `set -euo pipefail\n${functions.join("\n")}\nconfigure_shell_path\nconfigure_shell_path\n`);
 			const env = {
-				HOME: root, SHELL: "/bin/zsh", PATH: `${installDir}:/usr/bin:/bin`,
-				INSTALL_DIR: installDir, AGENT_DIR: join(root, "agent"),
+				HOME: shellRoot, SHELL: "/bin/zsh", PATH: `${shellInstallDir}:/usr/bin:/bin`,
+				INSTALL_DIR: shellInstallDir, AGENT_DIR: `${shellRoot}/agent`,
 			};
-			const result = spawnSync("bash", [script], {
+			const result = spawnSync(bashExecutable, [shellScript], {
 				encoding: "utf8",
 				env,
 			});
-			assert.equal(result.status, 0, result.stderr);
+			assert.equal(result.status, 0, result.stderr ?? "");
 			const profile = await readFile(join(root, ".zshrc"), "utf8");
 			assert.equal(profile.match(/^# stepcode$/gm)?.length, 1);
 			assert.match(profile, /USER_SETTING=keep/);
-			const fresh = spawnSync("/bin/sh", ["-c", '. "$HOME/.zshrc"; . "$HOME/.zshrc"; command -v step'], {
-				encoding: "utf8", env: { HOME: root, PATH: "/usr/bin:/bin" },
+			const fresh = spawnSync(shExecutable, ["-c", '. "$HOME/.zshrc"; . "$HOME/.zshrc"; command -v step'], {
+				encoding: "utf8", env: { HOME: shellRoot, PATH: "/usr/bin:/bin" },
 			});
-			assert.equal(fresh.status, 0, fresh.stderr);
-			assert.equal(fresh.stdout.trim(), join(installDir, "step"));
+			assert.equal(fresh.status, 0, fresh.stderr ?? "");
+			if (process.platform === "win32") assert.match(fresh.stdout.trim(), /\/custom-bin\/step$/);
+			else assert.equal(fresh.stdout.trim(), `${installDir}/step`);
 			const malformed = "# stepcode\nexport USER_SETTING=keep\n";
 			await writeFile(join(root, ".zshrc"), malformed);
-			const preserved = spawnSync("bash", [script], { encoding: "utf8", env });
-			assert.equal(preserved.status, 0, preserved.stderr);
+			const preserved = spawnSync(bashExecutable, [shellScript], { encoding: "utf8", env });
+			assert.equal(preserved.status, 0, preserved.stderr ?? "");
 			assert.equal(await readFile(join(root, ".zshrc"), "utf8"), malformed);
 			assert.match(preserved.stderr, /left it unchanged/);
 			await rm(join(root, ".zshrc"));
-			const unsafe = spawnSync("bash", [script], {
-				encoding: "utf8", env: { ...env, INSTALL_DIR: `${root}/unsafe\\` },
+			const unsafe = spawnSync(bashExecutable, [shellScript], {
+				encoding: "utf8", env: { ...env, INSTALL_DIR: `${shellRoot}/unsafe\\` },
 			});
-			assert.equal(unsafe.status, 0, unsafe.stderr);
+			assert.equal(unsafe.status, 0, unsafe.stderr ?? "");
 			assert.match(unsafe.stderr, /unsafe to write/);
 			await assert.rejects(readFile(join(root, ".zshrc")), { code: "ENOENT" });
 		} finally {
@@ -447,7 +466,7 @@ printf 'WELL:%s\n' "$(tr '\n' '|' < "$1")"
 printf 'UNTERM_KEEP:%s\n' "$(grep -c 'IMPORTANT=keepme' "$2")"
 `;
 			await writeFile(scriptPath, harness, "utf8");
-			const result = spawnSync("bash", [scriptPath, rcWell, rcUnterm], { encoding: "utf8" });
+			const result = spawnSync(bashExecutable, [scriptPath, rcWell, rcUnterm], { encoding: "utf8" });
 			assert.equal(result.status, 0, `strip_step_block harness should exit 0: ${result.stderr}`);
 			assert.match(
 				result.stdout,

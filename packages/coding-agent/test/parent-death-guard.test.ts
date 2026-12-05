@@ -2,6 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 
 const workspaces: string[] = [];
@@ -19,6 +20,8 @@ function alive(pid: number): boolean {
 	} catch {
 		return false;
 	}
+	// Windows has no POSIX zombie state; kill(pid, 0) is sufficient there.
+	if (process.platform === "win32") return true;
 	try {
 		const state = execFileSync("ps", ["-o", "state=", "-p", String(pid)], { encoding: "utf8" }).trim();
 		return !state.startsWith("Z");
@@ -83,7 +86,10 @@ describe("parent-death guard", () => {
 	test("reclaims an armed child when the host is SIGKILLed", async () => {
 		const dir = workspace();
 		const ready = path.join(dir, "ready");
-		const hostScript = guardedHostScript(path.resolve(__dirname, "../src/utils/parent-death-guard.ts"), ready);
+		const hostScript = guardedHostScript(
+			pathToFileURL(path.resolve(__dirname, "../src/utils/parent-death-guard.ts")).href,
+			ready,
+		);
 		const hostFile = path.join(dir, "host.mts");
 		writeFileSync(hostFile, hostScript, "utf8");
 
@@ -120,7 +126,7 @@ describe("parent-death guard", () => {
 			[
 				'import { writeFileSync } from "node:fs";',
 				`import { armParentDeathGuard } from ${JSON.stringify(
-					path.resolve(__dirname, "../src/utils/parent-death-guard.ts"),
+					pathToFileURL(path.resolve(__dirname, "../src/utils/parent-death-guard.ts")).href,
 				)};`,
 				"const guard = armParentDeathGuard(process.pid, 300);",
 				"if (!guard) throw new Error('guard unavailable');",

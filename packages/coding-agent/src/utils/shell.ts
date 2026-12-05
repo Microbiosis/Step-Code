@@ -210,12 +210,20 @@ export function withGitBashPath(shell: string, env: NodeJS.ProcessEnv): NodeJS.P
 export function spawnShellChild(
 	shellConfig: ShellConfig,
 	command: string,
-	options: { cwd: string; env: NodeJS.ProcessEnv; stdout: "pipe" | number; stderr: "pipe" | number },
+	options: {
+		cwd: string;
+		env: NodeJS.ProcessEnv;
+		stdout: "pipe" | number;
+		stderr: "pipe" | number;
+		detached?: boolean;
+	},
 ): ChildProcess {
 	const commandFromStdin = shellConfig.commandTransport === "stdin";
 	const child = spawn(shellConfig.shell, commandFromStdin ? shellConfig.args : [...shellConfig.args, command], {
 		cwd: options.cwd,
-		detached: process.platform !== "win32",
+		// Detach on Windows too: otherwise the shell can receive the host's console
+		// close event and exit before the parent-death guard can kill its tree.
+		detached: options.detached ?? true,
 		env: withGitBashPath(shellConfig.shell, options.env),
 		stdio: [commandFromStdin ? "pipe" : "ignore", options.stdout, options.stderr],
 		windowsHide: true,
