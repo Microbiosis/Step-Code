@@ -1,12 +1,13 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 import type { Component, TUI } from "@step-harness/pi-tui";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ExtensionAPI, ExtensionCommandContext } from "../src/core/extensions/types.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { BUILTIN_SLASH_COMMANDS } from "../src/core/slash-commands.ts";
 import { createStepExtension } from "../src/features/step.ts";
+import * as acpAgents from "../src/step/acp-agents.ts";
 import { formatStepStatus, registerStepPiCommandAdapters } from "../src/step/slash-commands.ts";
 import { resolveStderrDevLogPath } from "../src/step/stderr-dev-log.ts";
 import { initTheme, type Theme, theme } from "../src/theme/theme.ts";
@@ -615,10 +616,13 @@ describe("Step Pi slash command adapters", () => {
 		temporaryRoots.push(root);
 		const diagnosticsDir = join(root, "diagnostics");
 		await mkdir(diagnosticsDir, { recursive: true });
-		await writeFile(
-			join(diagnosticsDir, "input-trace-line\nbreak-\x1b[2JOWNED.jsonl"),
-			'{"src":"note","text":"failed"}\n',
-		);
+		// Windows rejects C0 controls in file names, so the C1 range carries the same
+		// terminal-control threat there.
+		const isWindows = process.platform === "win32";
+		const fileName = isWindows
+			? "input-trace-line\u0085break-\u009b2JOWNED.jsonl"
+			: "input-trace-line\nbreak-\x1b[2JOWNED.jsonl";
+		await writeFile(join(diagnosticsDir, fileName), '{"src":"note","text":"failed"}\n');
 		vi.stubEnv("STEPCODE_STORAGE_ROOT_DIR", root);
 		vi.stubEnv("STEPCODE_FEEDBACK_ENDPOINT", "https://feedback.test/feedback");
 		vi.stubGlobal("fetch", vi.fn<typeof fetch>());
@@ -643,10 +647,17 @@ describe("Step Pi slash command adapters", () => {
 
 		// The filename only reaches the consent preview, where controls are escaped.
 		const preview = String(confirm.mock.calls[0]?.[1]);
-		expect(preview).not.toContain("\x1b[2JOWNED");
-		expect(preview).not.toContain("line\nbreak");
-		expect(preview).toContain("line\\nbreak");
-		expect(preview).toContain("\\x1b[2JOWNED.jsonl");
+		if (isWindows) {
+			expect(preview).not.toContain("\u009b2JOWNED");
+			expect(preview).not.toContain("line\u0085break");
+			expect(preview).toContain("line\\x85break");
+			expect(preview).toContain("\\x9b2JOWNED.jsonl");
+		} else {
+			expect(preview).not.toContain("\x1b[2JOWNED");
+			expect(preview).not.toContain("line\nbreak");
+			expect(preview).toContain("line\\nbreak");
+			expect(preview).toContain("\\x1b[2JOWNED.jsonl");
+		}
 		expect(confirm).toHaveBeenCalledOnce();
 	});
 
@@ -698,7 +709,7 @@ describe("Step Pi slash command adapters", () => {
 		const finalPreview = String(confirm.mock.calls[0]?.[1]);
 		const diagnosticsContent = body.diagnostics.lines.join("\n");
 		expect(confirm.mock.calls[0]?.[0]).toBe("Submit feedback?");
-		expect(finalPreview).toContain(`Diagnostics: logs/${basename(devLogPath)}`);
+		expect(finalPreview).toContain(`Diagnostics: logs${sep}${basename(devLogPath)}`);
 		expect(finalPreview).toContain(
 			`${Buffer.byteLength(diagnosticsContent, "utf8")} bytes, ${body.diagnostics.lines.length} lines, truncated: ${body.diagnostics.truncated ? "yes" : "no"}`,
 		);
@@ -1039,5 +1050,118 @@ describe("Step Pi slash command adapters", () => {
 		expect(formatStepStatus(ctx)).toBe(
 			"Session: session-1\nWorkspace: /workspace\nState: idle\nModel: step/step-3.7-flash\nThinking: medium\nContext: 120/1,000 tokens (12.0%)",
 		);
+	});
+
+	test("registers /acp beside /mcp", () => {
+		const { commands } = registerCommands();
+		expect(commands.has("mcp")).toBe(true);
+		expect(commands.get("acp")?.description).toBe("Show installed ACP external agents");
+	});
+
+	test("/acp lists user agents and excludes project agents when untrusted", async () => {
+		const root = await mkdtemp(join(tmpdir(), "step-acp-command-"));
+		temporaryRoots.push(root);
+		const cwd = join(root, "project");
+		const storageRoot = join(root, "storage");
+		await mkdir(join(storageRoot, "plugins", "user-acp"), { recursive: true });
+		await mkdir(join(cwd, ".stepcode", "plugins", "project-acp"), { recursive: true });
+		await writeFile(
+			join(storageRoot, "plugins", "user-acp", "step.plugin.json"),
+			JSON.stringify({
+				id: "user-acp",
+				name: "User ACP",
+				externalAgents: [{ id: "user-agent", name: "User Agent", command: "user-agent", args: ["acp"] }],
+			}),
+		);
+		await writeFile(
+			join(cwd, ".stepcode", "plugins", "project-acp", "step.plugin.json"),
+			JSON.stringify({
+				id: "project-acp",
+				name: "Project ACP",
+				externalAgents: [{ id: "project-agent", name: "Project Agent", command: "project-agent", args: ["acp"] }],
+			}),
+		);
+		vi.stubEnv("STEPCODE_CONFIG_DIR", ".stepcode");
+		vi.stubEnv("STEPCODE_STORAGE_ROOT_DIR", storageRoot);
+
+		const { commands } = registerCommands();
+		const notify = vi.fn();
+		const ctx = {
+			cwd,
+			isProjectTrusted: () => false,
+			ui: { notify },
+		} as unknown as ExtensionCommandContext;
+
+		await getCommand(commands, "acp").handler("", ctx);
+
+		expect(notify).toHaveBeenCalledWith("ACP Agents\n• user-acp:user-agent — User Agent (User ACP, user)", "info");
+	});
+
+	test("/acp includes trusted project agents and surfaces warnings", async () => {
+		const root = await mkdtemp(join(tmpdir(), "step-acp-command-warning-"));
+		temporaryRoots.push(root);
+		const cwd = join(root, "project");
+		const storageRoot = join(root, "storage");
+		await mkdir(join(cwd, ".stepcode", "plugins", "project-acp"), { recursive: true });
+		await mkdir(storageRoot, { recursive: true });
+		await writeFile(join(storageRoot, "plugins"), "not a directory");
+		await writeFile(
+			join(cwd, ".stepcode", "plugins", "project-acp", "step.plugin.json"),
+			JSON.stringify({
+				id: "project-acp",
+				name: "Project ACP",
+				externalAgents: [{ id: "project-agent", name: "Project Agent", command: "project-agent", args: ["acp"] }],
+			}),
+		);
+		vi.stubEnv("STEPCODE_CONFIG_DIR", ".stepcode");
+		vi.stubEnv("STEPCODE_STORAGE_ROOT_DIR", storageRoot);
+
+		const { commands } = registerCommands();
+		const notify = vi.fn();
+		await getCommand(commands, "acp").handler("", {
+			cwd,
+			isProjectTrusted: () => true,
+			ui: { notify },
+		} as unknown as ExtensionCommandContext);
+
+		const [message, type] = notify.mock.calls[0] as [string, string];
+		expect(message).toContain("• project-acp:project-agent");
+		expect(message).toContain("Could not read ACP plugin directory");
+		expect(message).not.toContain("No ACP external agents installed.");
+		expect(type).toBe("warning");
+	});
+
+	test("/acp treats unresolved project trust as untrusted", async () => {
+		const discover = vi.spyOn(acpAgents, "listStepAcpAgents").mockResolvedValueOnce({ agents: [], warnings: [] });
+		try {
+			const { commands } = registerCommands();
+			const notify = vi.fn();
+			await getCommand(commands, "acp").handler("", {
+				cwd: "/project",
+				isProjectTrusted: () => undefined as unknown as boolean,
+				ui: { notify },
+			} as unknown as ExtensionCommandContext);
+
+			expect(discover).toHaveBeenCalledWith(expect.objectContaining({ projectTrusted: false }));
+		} finally {
+			discover.mockRestore();
+		}
+	});
+
+	test("/acp reports unexpected discovery failures as warnings", async () => {
+		const discover = vi.spyOn(acpAgents, "listStepAcpAgents").mockRejectedValueOnce(new Error("boom"));
+		try {
+			const { commands } = registerCommands();
+			const notify = vi.fn();
+			await getCommand(commands, "acp").handler("", {
+				cwd: "/missing",
+				isProjectTrusted: () => false,
+				ui: { notify },
+			} as unknown as ExtensionCommandContext);
+
+			expect(notify).toHaveBeenCalledWith("Could not list ACP agents: boom", "warning");
+		} finally {
+			discover.mockRestore();
+		}
 	});
 });

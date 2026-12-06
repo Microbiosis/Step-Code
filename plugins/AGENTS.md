@@ -7,7 +7,7 @@ Inherits the [root rules](../AGENTS.md). This directory contains public built-in
 - `playwright/step.plugin.json`, `steppage/step.plugin.json`: built-in plugin identity, MCP services, and provisioning declarations.
 - `packages/coding-agent/src/step/plugins.ts`: manifest parsing, marketplaces, installation, contribution discovery, and the binary's embedded `BUILTIN_MARKETPLACE_FILES`.
 - `packages/coding-agent/src/step/mcp.ts`, `mcp-environment.ts`, `path-containment.ts`: service connections, tool publication, effective environments, and resource path boundaries.
-- Supported skill, agent, command, entry, and MCP declaration fields are defined by `StepPluginManifest` and its parsers.
+- Supported skill, agent, command, entry, MCP, and `externalAgents` declaration fields are defined by `StepPluginManifest` and its parsers. `externalAgents` is an explicit StepCode extension for executable ACP clients, not part of the base plugin format or ACP itself.
 
 ## Boundaries and invariants
 
@@ -15,7 +15,8 @@ Inherits the [root rules](../AGENTS.md). This directory contains public built-in
 - Built-in plugin changes update both physical manifests and embedded copies / marketplace entries in `BUILTIN_MARKETPLACE_FILES`. Check source-launch and binary behavior.
 - Use parser-supported fields for IDs, resource paths, commands, arguments, environments, and provisioning. Do not describe unsupported fields as effective configuration.
 - Contribution paths use existing containment checks. Do not bypass plugin roots with absolute paths, `..`, or symlinks; project contributions follow the project trust gate.
-- Resolve environment variables against the effective MCP launch environment. Declare required variable names without hardcoded tokens. An installed manifest does not mean its executable or valid credentials are ready.
+- `externalAgents` declares a process; `/plugin install` does not launch it. Execution is an explicit `step acp --agent` action. The ACP host resolves project trust non-interactively from `--cwd`, fails closed, and never loads project agents for untrusted projects.
+- Resolve environment variables against the effective MCP launch environment. Declare required variable names without hardcoded tokens. An installed manifest does not mean its executable or valid credentials are ready. ACP manifests must also keep credentials out of source; workspace callbacks are not an OS sandbox for the declared process.
 - Built-in preinstallation preserves user uninstall markers and provisioning lifecycles. Manifest refreshes must not resurrect plugins the user uninstalled.
 - Publish MCP catalogs through existing batch registration and session lifecycles. Canceled / shut-down sessions must not register late tools into new sessions; calls still pass through product permissions and output-retention boundaries.
 - Public plugin declarations must not carry private endpoints, internal resources, user configuration, or real credentials.

@@ -52,7 +52,7 @@ Features connect through existing extension and session-event interfaces. Reuse 
 
 - Configuration and identity: `defaults.ts`, `environment.ts`, `storage-root.ts`, `config-toml.ts`, `settings-manager.ts`; resolve Step directories, defaults, and `config.toml` consistently.
 - Login and permissions: `auth.ts`, `login-flow.ts`, `login-status.ts`, `permissions.ts`, `command-policy.ts`, `shell-analysis.ts`; reuse provider login protocols while keeping policies and approvals in the product layer.
-- MCP and plugins: `mcp*.ts`, `plugins.ts`, `path-containment.ts`; service discovery, catalogs, OAuth, contribution resolution, cancellation, and path boundaries.
+- MCP and plugins: `mcp*.ts`, `plugins.ts`, `path-containment.ts`; service discovery, catalogs, OAuth, contribution resolution, external-agent declarations, cancellation, and path boundaries. `externalAgents` is a StepCode manifest extension; discovery must receive the host's explicit project-trust decision and must not execute declared processes itself.
 - Product entry points and feedback: `tool-profile.ts`, `system-prompt.ts`, `sdk.ts`, `stdio-host.ts`, `feedback/`, `secret-redaction.ts`; capability composition, host adaptation, feedback consent, and redaction.
 
 ## Boundaries and invariants

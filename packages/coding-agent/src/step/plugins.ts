@@ -105,6 +105,16 @@ export interface StepPluginProvision {
 	requiresEnv?: string[];
 }
 
+/** A declarative external agent process contributed by a plugin. */
+export interface StepPluginExternalAgent {
+	id: string;
+	name: string;
+	description?: string;
+	command: string;
+	args?: string[];
+	env?: Record<string, string>;
+}
+
 export interface StepPluginManifest {
 	id: string;
 	name?: string;
@@ -114,6 +124,7 @@ export interface StepPluginManifest {
 	skills?: string[];
 	agents?: string[];
 	commands?: string[];
+	externalAgents?: StepPluginExternalAgent[];
 	mcpServers?: Record<string, unknown> | string;
 	provision?: StepPluginProvision;
 }
@@ -138,6 +149,7 @@ export interface ListMarketplacePluginsResult {
 
 export interface StepPluginDiagnostics {
 	mcpServers: string[];
+	externalAgents: string[];
 	warnings: string[];
 }
 
@@ -149,7 +161,16 @@ export interface InstalledStepPlugin {
 	rootPath: string;
 	source: "user" | "project";
 	mcpServers: string[];
+	externalAgents: StepPluginExternalAgent[];
 	warnings: string[];
+}
+
+export interface InstalledStepExternalAgent extends StepPluginExternalAgent {
+	qualifiedId: string;
+	pluginId: string;
+	pluginName: string;
+	rootPath: string;
+	source: "user" | "project";
 }
 
 export interface MarketplaceSource {
@@ -300,6 +321,69 @@ export function parseStepPluginManifest(raw: unknown, origin: string): ParsedSte
 			else values.push(normalized);
 		}
 		manifest[key] = values;
+	}
+	if (raw.externalAgents !== undefined) {
+		if (!Array.isArray(raw.externalAgents)) {
+			errors.push(`${origin}.externalAgents: expected an array of external agent declarations`);
+		} else {
+			const agents: StepPluginExternalAgent[] = [];
+			const seenAgentIds = new Set<string>();
+			for (const [index, value] of (raw.externalAgents as unknown[]).entries()) {
+				const prefix = `${origin}.externalAgents[${index}]`;
+				if (!isRecord(value)) {
+					errors.push(`${prefix}: expected an object`);
+					continue;
+				}
+				const agentId = typeof value.id === "string" && value.id.trim() ? value.id.trim() : undefined;
+				if (!agentId || !isSafeName(agentId)) errors.push(`${prefix}.id: expected a safe non-empty agent id`);
+				if (agentId && seenAgentIds.has(agentId))
+					errors.push(`${prefix}.id: duplicate external agent id '${agentId}'`);
+				if (agentId) seenAgentIds.add(agentId);
+				if (typeof value.name !== "string" || !value.name.trim())
+					errors.push(`${prefix}.name: expected a non-empty string`);
+				if (typeof value.command !== "string" || !value.command.trim())
+					errors.push(`${prefix}.command: expected a non-empty string`);
+				if (value.description !== undefined && typeof value.description !== "string") {
+					errors.push(`${prefix}.description: expected a string`);
+				}
+				const args: string[] = [];
+				if (value.args !== undefined) {
+					if (!Array.isArray(value.args) || value.args.some((arg) => typeof arg !== "string")) {
+						errors.push(`${prefix}.args: expected an array of strings`);
+					} else args.push(...(value.args as string[]));
+				}
+				let env: Record<string, string> | undefined;
+				if (value.env !== undefined) {
+					if (!isRecord(value.env)) {
+						errors.push(`${prefix}.env: expected an object of environment values`);
+					} else {
+						env = {};
+						for (const [name, envValue] of Object.entries(value.env)) {
+							if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name) || typeof envValue !== "string") {
+								errors.push(`${prefix}.env: expected valid environment variable names and string values`);
+							} else env[name] = envValue;
+						}
+					}
+				}
+				if (
+					agentId &&
+					typeof value.name === "string" &&
+					value.name.trim() &&
+					typeof value.command === "string" &&
+					value.command.trim()
+				) {
+					agents.push({
+						id: agentId,
+						name: value.name.trim(),
+						...(typeof value.description === "string" ? { description: value.description } : {}),
+						command: value.command.trim(),
+						...(value.args !== undefined ? { args } : {}),
+						...(env ? { env } : {}),
+					});
+				}
+			}
+			manifest.externalAgents = agents;
+		}
 	}
 	if (raw.mcpServers !== undefined) {
 		if (typeof raw.mcpServers === "string") {
@@ -613,10 +697,16 @@ export async function diagnoseStepPlugin(
 	options: { env?: NodeJS.ProcessEnv; authPath?: string } = {},
 ): Promise<StepPluginDiagnostics> {
 	const read = await readStepPluginManifest(pluginDir);
-	if (read.errors.length > 0) return { mcpServers: [], warnings: [...read.errors] };
-	if (!read.manifest) return { mcpServers: [], warnings: [`No ${STEP_PLUGIN_MANIFEST_FILE} found in ${pluginDir}.`] };
+	if (read.errors.length > 0) return { mcpServers: [], externalAgents: [], warnings: [...read.errors] };
+	if (!read.manifest)
+		return {
+			mcpServers: [],
+			externalAgents: [],
+			warnings: [`No ${STEP_PLUGIN_MANIFEST_FILE} found in ${pluginDir}.`],
+		};
 	const warnings: string[] = [];
 	const mcpServers: string[] = [];
+	const externalAgents = (read.manifest.externalAgents ?? []).map((agent) => agent.id);
 	if (typeof read.manifest.mcpServers === "string") {
 		const declarationPath = path.resolve(pluginDir, read.manifest.mcpServers);
 		if (!isPathContained(pluginDir, declarationPath)) {
@@ -643,6 +733,9 @@ export async function diagnoseStepPlugin(
 	}
 	if (mcpServers.length > 0) {
 		warnings.push(`MCP declarations saved for ${mcpServers.join(", ")}; the server starts after Step restarts.`);
+	}
+	if (externalAgents.length > 0) {
+		warnings.push(`External agents declared: ${externalAgents.join(", ")}; launch them with step acp --agent.`);
 	}
 	if (read.manifest.entry)
 		warnings.push("Executable plugin entries are recorded but not loaded by the Step marketplace facade.");
@@ -675,7 +768,7 @@ export async function diagnoseStepPlugin(
 			);
 		}
 	}
-	return { mcpServers, warnings };
+	return { mcpServers, externalAgents, warnings };
 }
 
 /**
@@ -805,6 +898,7 @@ export async function listInstalledStepPlugins(
 				rootPath: pluginDir,
 				source: root.source,
 				mcpServers: diagnostics.mcpServers,
+				externalAgents: read.manifest.externalAgents ?? [],
 				warnings: diagnostics.warnings,
 			};
 			const existing = byId.get(plugin.id);
@@ -820,6 +914,56 @@ export async function listInstalledStepPlugins(
 		}
 	}
 	return { plugins: [...byId.values()].sort((left, right) => left.id.localeCompare(right.id)), warnings };
+}
+
+/** List executable external agents contributed by installed plugins. */
+export async function listInstalledExternalAgents(
+	input: { userDir?: string; projectDir?: string; projectTrusted?: boolean } = {},
+): Promise<{ agents: InstalledStepExternalAgent[]; warnings: string[] }> {
+	const warnings: string[] = [];
+	const byId = new Map<string, InstalledStepExternalAgent>();
+	const userDir = input.userDir ?? defaultStepPluginsDir();
+	const normalizeRoot = (root: string): string => {
+		const resolved = path.resolve(root);
+		return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+	};
+	const roots: Array<{ path: string; source: "user" | "project" }> = [
+		...(input.projectTrusted && input.projectDir && normalizeRoot(input.projectDir) !== normalizeRoot(userDir)
+			? [{ path: input.projectDir, source: "project" as const }]
+			: []),
+		{ path: userDir, source: "user" },
+	];
+	for (const root of roots) {
+		for (const pluginDir of await listStepPluginDirectories(root.path)) {
+			const read = await readStepPluginManifest(pluginDir);
+			if (read.errors.length > 0) {
+				warnings.push(...read.errors);
+				continue;
+			}
+			if (!read.manifest) continue;
+			for (const agent of read.manifest.externalAgents ?? []) {
+				const qualifiedId = `${read.manifest.id}:${agent.id}`;
+				if (byId.has(qualifiedId)) {
+					warnings.push(
+						`External agent '${qualifiedId}' from ${pluginDir} was ignored because another declaration is already loaded.`,
+					);
+					continue;
+				}
+				byId.set(qualifiedId, {
+					...agent,
+					qualifiedId,
+					pluginId: read.manifest.id,
+					pluginName: read.manifest.name ?? read.manifest.id,
+					rootPath: pluginDir,
+					source: root.source,
+				});
+			}
+		}
+	}
+	return {
+		agents: [...byId.values()].sort((left, right) => left.qualifiedId.localeCompare(right.qualifiedId)),
+		warnings,
+	};
 }
 
 /** Materialize built-ins into the same checkout shape as fetched marketplaces. */
@@ -1291,6 +1435,9 @@ async function openInstalledPluginDetails(
 		`Scope: ${plugin.source}`,
 		`Path: ${plugin.rootPath}`,
 		plugin.mcpServers.length > 0 ? `MCP: ${plugin.mcpServers.join(", ")}` : undefined,
+		plugin.externalAgents.length > 0
+			? `External agents: ${plugin.externalAgents.map((agent) => agent.id).join(", ")}`
+			: undefined,
 	]
 		.filter((line): line is string => Boolean(line))
 		.join("\n");
@@ -1698,9 +1845,19 @@ export function buildManifestFromMarketplaceEntry(entry: MarketplacePluginEntry)
 		name: entry.name,
 		...(entry.description ? { description: entry.description } : {}),
 	};
-	for (const key of ["version", "mcpServers", "skills", "agents", "commands", "provision"] as const) {
+	for (const key of [
+		"version",
+		"mcpServers",
+		"externalAgents",
+		"skills",
+		"agents",
+		"commands",
+		"provision",
+	] as const) {
 		if (source[key] === undefined) continue;
 		if (key === "mcpServers" && isRecord(source[key])) manifest.mcpServers = structuredClone(source[key]);
+		else if (key === "externalAgents" && Array.isArray(source[key]))
+			manifest.externalAgents = structuredClone(source[key]) as StepPluginExternalAgent[];
 		else if (key === "version" && typeof source[key] === "string") manifest.version = source[key];
 		else if (["skills", "agents", "commands"].includes(key)) {
 			const values = typeof source[key] === "string" ? [source[key]] : Array.isArray(source[key]) ? source[key] : [];

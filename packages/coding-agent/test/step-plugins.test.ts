@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -17,6 +17,7 @@ import {
 	ensureBuiltinMarketplace,
 	ensureBuiltinPluginsInstalled,
 	installMarketplacePlugin,
+	listInstalledExternalAgents,
 	listInstalledStepPlugins,
 	listMarketplacePlugins,
 	listMarketplaceSources,
@@ -38,8 +39,8 @@ afterEach(async () => {
 describe("Step plugin marketplace facade", () => {
 	test("uses the Step namespace for default storage", () => {
 		const env = { HOME: "/tmp/step-plugin-home" } as NodeJS.ProcessEnv;
-		expect(defaultStepPluginsDir(env)).toBe("/tmp/step-plugin-home/.stepcode/plugins");
-		expect(defaultStepMarketplacesDir(env)).toBe("/tmp/step-plugin-home/.stepcode/marketplaces");
+		expect(defaultStepPluginsDir(env)).toBe(join("/tmp/step-plugin-home", ".stepcode", "plugins"));
+		expect(defaultStepMarketplacesDir(env)).toBe(join("/tmp/step-plugin-home", ".stepcode", "marketplaces"));
 	});
 
 	test("aggregates remote marketplace entries into one diagnostic", async () => {
@@ -245,6 +246,100 @@ describe("Step plugin marketplace facade", () => {
 		expect(discovered.promptPaths.sort()).toEqual(
 			[join(declared, "my-commands"), join(conventional, "commands")].sort(),
 		);
+	});
+
+	test("parses external agent declarations and rejects malformed commands", () => {
+		const parsed = parseStepPluginManifest(
+			{
+				id: "acp",
+				externalAgents: [
+					{
+						id: "fixture-agent",
+						name: "Fixture Agent",
+						command: "fixture-agent",
+						args: ["acp"],
+						env: { MODE: "fixture" },
+					},
+				],
+			},
+			"manifest",
+		);
+		expect(parsed.errors).toEqual([]);
+		expect(parsed.manifest?.externalAgents).toEqual([
+			{
+				id: "fixture-agent",
+				name: "Fixture Agent",
+				command: "fixture-agent",
+				args: ["acp"],
+				env: { MODE: "fixture" },
+			},
+		]);
+		for (const externalAgents of [
+			[{ id: "bad id", name: "Bad", command: "fixture-agent" }],
+			[{ id: "valid", name: "Valid" }],
+			[{ id: "valid", name: "Valid", command: "fixture-agent", args: [1] }],
+		]) {
+			expect(parseStepPluginManifest({ id: "acp", externalAgents }, "manifest").errors.length).toBeGreaterThan(0);
+		}
+	});
+
+	test("does not scan the same user and project plugin root twice", async () => {
+		const root = await mkdtemp(join(tmpdir(), "step-plugins-external-agents-shared-root-"));
+		roots.push(root);
+		const sharedDir = join(root, "plugins");
+		await mkdir(join(sharedDir, "shared-acp"), { recursive: true });
+		await writeFile(
+			join(sharedDir, "shared-acp", "step.plugin.json"),
+			JSON.stringify({
+				id: "shared-acp",
+				name: "Shared ACP",
+				externalAgents: [{ id: "shared-agent", name: "Shared Agent", command: "shared-agent", args: ["acp"] }],
+			}),
+		);
+
+		const result = await listInstalledExternalAgents({
+			userDir: sharedDir,
+			projectDir: sharedDir,
+			projectTrusted: true,
+		});
+		expect(result.warnings).toEqual([]);
+		expect(result.agents).toHaveLength(1);
+		expect(result.agents[0]).toMatchObject({
+			qualifiedId: "shared-acp:shared-agent",
+			source: "user",
+		});
+	});
+
+	test("lists installed external agents only from trusted project plugins", async () => {
+		const root = await mkdtemp(join(tmpdir(), "step-plugins-external-agents-"));
+		roots.push(root);
+		const userDir = join(root, "user");
+		const projectDir = join(root, "project");
+		await mkdir(join(userDir, "user-acp"), { recursive: true });
+		await mkdir(join(projectDir, "project-acp"), { recursive: true });
+		await writeFile(
+			join(userDir, "user-acp", "step.plugin.json"),
+			JSON.stringify({
+				id: "user-acp",
+				externalAgents: [{ id: "user-agent", name: "User Agent", command: "user-agent", args: ["acp"] }],
+			}),
+		);
+		await writeFile(
+			join(projectDir, "project-acp", "step.plugin.json"),
+			JSON.stringify({
+				id: "project-acp",
+				externalAgents: [{ id: "project-agent", name: "Project Agent", command: "project-agent", args: ["acp"] }],
+			}),
+		);
+
+		const untrusted = await listInstalledExternalAgents({ userDir, projectDir, projectTrusted: false });
+		expect(untrusted.warnings).toEqual([]);
+		expect(untrusted.agents.map((agent) => agent.qualifiedId)).toEqual(["user-acp:user-agent"]);
+		const trusted = await listInstalledExternalAgents({ userDir, projectDir, projectTrusted: true });
+		expect(trusted.agents.map((agent) => agent.qualifiedId)).toEqual([
+			"project-acp:project-agent",
+			"user-acp:user-agent",
+		]);
 	});
 
 	test("withholds project plugin resources unless the project is trusted", async () => {
@@ -623,7 +718,7 @@ async function writeMarketplace(
 /** A plugin exposing one conventional `skills/` directory. */
 async function writeMarketplacePlaceholder(pluginDir: string, skillName: string): Promise<void> {
 	await mkdir(join(pluginDir, "skills", skillName), { recursive: true });
-	await writeFile(join(pluginDir, "step.plugin.json"), JSON.stringify({ id: pluginDir.split("/").pop() }));
+	await writeFile(join(pluginDir, "step.plugin.json"), JSON.stringify({ id: basename(pluginDir) }));
 }
 
 async function writePlugin(root: string, directory: string, id: string, name: string): Promise<void> {

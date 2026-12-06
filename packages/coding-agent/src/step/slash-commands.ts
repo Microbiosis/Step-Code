@@ -15,6 +15,7 @@ import {
 } from "../render/btw-panel.ts";
 import { getAvailableThemes } from "../theme/theme.ts";
 import { copyToClipboard } from "../utils/clipboard.ts";
+import { formatStepAcpAgents, listStepAcpAgents } from "./acp-agents.ts";
 import {
 	type FeedbackSubmitResult,
 	formatFeedbackBundleFailureDetails,
@@ -81,6 +82,28 @@ export function registerStepPiCommandAdapters(
 			description: "Show configured MCP servers and loaded tools",
 			handler: async (_args, ctx) => {
 				ctx.ui.notify(formatStepMcpStatuses(), "info");
+			},
+		},
+		telemetry,
+	);
+
+	registerTrackedCommand(
+		pi,
+		"acp",
+		{
+			description: "Show installed ACP external agents",
+			handler: async (_args, ctx) => {
+				try {
+					const { agents, warnings } = await listStepAcpAgents({
+						cwd: ctx.cwd,
+						env: process.env,
+						projectTrusted: ctx.isProjectTrusted() === true,
+					});
+					ctx.ui.notify(formatStepAcpAgents(agents, warnings), warnings.length > 0 ? "warning" : "info");
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					ctx.ui.notify(`Could not list ACP agents: ${message}`, "warning");
+				}
 			},
 		},
 		telemetry,

@@ -652,6 +652,11 @@ export {
 	type SessionSearchService,
 } from "./server/session-search-service.ts";
 export {
+	formatStepAcpAgents,
+	type ListStepAcpAgentsInput,
+	listStepAcpAgents,
+} from "./step/acp-agents.ts";
+export {
 	getLegacyStepAuthPath,
 	getStepAuthPath,
 	logoutStepCredentials,
@@ -776,6 +781,11 @@ export {
 	type StepToolPermissionMode,
 	stepPermissionStateForPreset,
 } from "./step/permissions.ts";
+export {
+	type InstalledStepExternalAgent,
+	listInstalledExternalAgents,
+	type StepPluginExternalAgent,
+} from "./step/plugins.ts";
 export {
 	type CreateStepAgentSessionOptions,
 	type CreateStepAgentSessionServicesOptions,
