@@ -70,7 +70,7 @@ When plugin discovery is incomplete, text mode writes warnings to stderr and doe
 }
 ```
 
-Install the plugin through the normal plugin UI or `/plugin install`. Installation only copies and registers the declaration; it does not start the ACP process. After installation, list and launch contributions explicitly:
+The built-in marketplace includes `minimax-code-acp` and `antigravity-acp`. Install either through the normal plugin UI or `/plugin install`. Installation only copies and registers the declaration; it does not start the ACP process. After installation, list and launch contributions explicitly:
 
 ```bash
 step acp --list-agents

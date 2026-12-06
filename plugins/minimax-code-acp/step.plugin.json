@@ -1,0 +1,15 @@
+{
+  "id": "minimax-code-acp",
+  "name": "MiniMax Code ACP",
+  "description": "Host MiniMax Code as an external Agent Client Protocol agent through step acp.",
+  "version": "0.1.0",
+  "externalAgents": [
+    {
+      "id": "minimax-code",
+      "name": "MiniMax Code",
+      "description": "MiniMax Code coding agent over ACP stdio.",
+      "command": "mcode",
+      "args": ["acp"]
+    }
+  ]
+}

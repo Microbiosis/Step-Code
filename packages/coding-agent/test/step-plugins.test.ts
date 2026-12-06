@@ -95,8 +95,49 @@ describe("Step plugin marketplace facade", () => {
 
 		const listed = await listMarketplacePlugins([marketplacesDir]);
 		expect(listed.warnings).toEqual([]);
-		expect(listed.entries.map((entry) => entry.name)).toEqual(["playwright", "steppage"]);
+		expect(listed.entries.map((entry) => entry.name)).toEqual([
+			"playwright",
+			"steppage",
+			"minimax-code-acp",
+			"antigravity-acp",
+		]);
 		expect(listed.entries.every((entry) => entry.sourcePath.startsWith(result.path))).toBe(true);
+	});
+
+	test("installs built-in ACP plugins and discovers the Antigravity troubleshooting skill", async () => {
+		const root = await mkdtemp(join(tmpdir(), "step-plugins-builtin-acp-"));
+		roots.push(root);
+		const marketplacesDir = join(root, "marketplaces");
+		const pluginsDir = join(root, "plugins");
+		await ensureBuiltinMarketplace({ marketplacesDir });
+		const available = await listMarketplacePlugins([marketplacesDir]);
+
+		for (const [name, agentId] of [
+			["minimax-code-acp", "minimax-code"],
+			["antigravity-acp", "antigravity"],
+		] as const) {
+			const entry = available.entries.find((candidate) => candidate.name === name);
+			expect(entry).toBeDefined();
+			const installed = await installMarketplacePlugin(entry!, pluginsDir);
+			expect(installed.diagnostics.externalAgents).toEqual([agentId]);
+		}
+
+		const agents = await listInstalledExternalAgents({ userDir: pluginsDir });
+		expect(agents.warnings).toEqual([]);
+		expect(agents.agents.map((agent) => agent.qualifiedId)).toEqual([
+			"antigravity-acp:antigravity",
+			"minimax-code-acp:minimax-code",
+		]);
+
+		const discovered = await discoverStepPluginResourcePaths({ userDir: pluginsDir });
+		expect(discovered.warnings).toEqual([]);
+		const skillRoot = discovered.skillPaths.find((skillPath) =>
+			skillPath.endsWith(join("antigravity-acp", "skills")),
+		);
+		expect(skillRoot).toBeDefined();
+		const loaded = loadSkillsFromDir({ dir: skillRoot!, source: "plugin" });
+		expect(loaded.diagnostics).toEqual([]);
+		expect(loaded.skills.map((skill) => skill.name)).toEqual(["antigravity-acp-troubleshooting"]);
 	});
 
 	test("lists each plugin once when the same marketplace is reachable from two roots", async () => {
@@ -116,7 +157,13 @@ describe("Step plugin marketplace facade", () => {
 		});
 
 		const listed = await listMarketplacePlugins([projectRoot, globalRoot]);
-		expect(listed.entries.map((entry) => entry.name)).toEqual(["playwright", "steppage", "plan-to-lark"]);
+		expect(listed.entries.map((entry) => entry.name)).toEqual([
+			"playwright",
+			"steppage",
+			"minimax-code-acp",
+			"antigravity-acp",
+			"plan-to-lark",
+		]);
 		expect(listed.warnings).toEqual([]);
 	});
 

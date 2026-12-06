@@ -11,6 +11,16 @@
       "name": "steppage",
       "description": "Deploy and manage static sites on StepFun's Page hosting product.",
       "source": "./steppage"
+    },
+    {
+      "name": "minimax-code-acp",
+      "description": "Host MiniMax Code as an external Agent Client Protocol agent through step acp.",
+      "source": "./minimax-code-acp"
+    },
+    {
+      "name": "antigravity-acp",
+      "description": "Host Google Antigravity as an external Agent Client Protocol agent through step acp.",
+      "source": "./antigravity-acp"
     }
   ]
 }
