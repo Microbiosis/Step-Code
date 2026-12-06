@@ -49,7 +49,7 @@ describe("completion-check fixed Git command boundary", () => {
 				cwd: "/worktree with spaces",
 				shell: false,
 				encoding: "utf8",
-				timeout: 5_000,
+				timeout: 15_000,
 				maxBuffer: 64 * 1024,
 				killSignal: "SIGKILL",
 				signal,
@@ -85,7 +85,7 @@ describe("completion-check fixed Git command boundary", () => {
 		async (code) => {
 			const check = await createGitCompletionCheck("/worktree", new AbortController().signal);
 			diffError = Object.assign(new Error("private configuration value"), { code });
-			await expect(check()).rejects.toThrow("Completion check: git diff failed (limit: 5s / 64 KiB).");
+			await expect(check()).rejects.toThrow("Completion check: git diff failed (limit: 15s / 64 KiB).");
 		},
 	);
 

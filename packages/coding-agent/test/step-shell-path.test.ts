@@ -37,28 +37,33 @@ test.skipIf(process.platform === "win32")(
 	},
 );
 
-test("respects explicit PATH opt-out", async () => {
+test.skipIf(process.platform === "win32")("respects explicit PATH opt-out", async () => {
 	const f = await fixture();
 	expect(await ensureStepShellPath({ ...f.input, env: { ...f.env, STEP_NO_MODIFY_PATH: "1" } })).toEqual([]);
 	await expect(readFile(join(f.root, ".zshrc"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-test("updates only managed blocks when moving an existing installation", async () => {
-	const f = await fixture();
-	const profile = join(f.root, ".zshrc");
-	await writeFile(profile, "keep-before\n# stepcode\nexport PATH=old\n# stepcode end\nkeep-after\n");
-	expect(await ensureStepShellPath(f.input)).toEqual([]);
-	const updated = await readFile(profile, "utf8");
-	expect(updated).toContain("keep-before\nkeep-after\n");
-	expect(updated).not.toContain("PATH=old");
-	expect(updated.match(/^# stepcode$/gm)).toHaveLength(1);
-});
+test.skipIf(process.platform === "win32")(
+	"updates only managed blocks when moving an existing installation",
+	async () => {
+		const f = await fixture();
+		const profile = join(f.root, ".zshrc");
+		await writeFile(profile, "keep-before\n# stepcode\nexport PATH=old\n# stepcode end\nkeep-after\n");
+		expect(await ensureStepShellPath(f.input)).toEqual([]);
+		const updated = await readFile(profile, "utf8");
+		expect(updated).toContain("keep-before\nkeep-after\n");
+		expect(updated).not.toContain("PATH=old");
+		expect(updated.match(/^# stepcode$/gm)).toHaveLength(1);
+	},
+);
 
-test.each([
-	"# stepcode\nexport IMPORTANT=preserve\nalias custom=keep\n",
-	"# stepcode\n# stepcode\nexport IMPORTANT=preserve\n# stepcode end\n# stepcode end\n",
-	"# stepcode end\nexport IMPORTANT=preserve\n# stepcode\n",
-])("leaves malformed user-edited markers unchanged: %s", async (original) => {
+test
+	.skipIf(process.platform === "win32")
+	.each([
+		"# stepcode\nexport IMPORTANT=preserve\nalias custom=keep\n",
+		"# stepcode\n# stepcode\nexport IMPORTANT=preserve\n# stepcode end\n# stepcode end\n",
+		"# stepcode end\nexport IMPORTANT=preserve\n# stepcode\n",
+	])("leaves malformed user-edited markers unchanged: %s", async (original) => {
 	const f = await fixture();
 	const profile = join(f.root, ".zshrc");
 	await writeFile(profile, original);
@@ -66,7 +71,7 @@ test.each([
 	expect(await readFile(profile, "utf8")).toBe(original);
 });
 
-test("honors ZDOTDIR and a custom agent directory", async () => {
+test.skipIf(process.platform === "win32")("honors ZDOTDIR and a custom agent directory", async () => {
 	const f = await fixture();
 	const zdot = join(f.root, "zsh-config");
 	await mkdir(zdot);

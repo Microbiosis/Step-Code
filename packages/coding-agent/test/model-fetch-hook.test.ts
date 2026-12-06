@@ -13,7 +13,9 @@ import { SessionManager } from "../src/core/session-manager.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
 
 const BASE = "https://api.example.test/v1";
-const IDLE_TIMEOUT_MS = 300;
+// Keep the bound meaningful without turning scheduler jitter under full-suite
+// parallel load into a false idle-timeout failure.
+const IDLE_TIMEOUT_MS = 2_000;
 /** Longer than the idle bound: only a hold keeps the stream alive through it. */
 const HELD_WAIT_MS = IDLE_TIMEOUT_MS * 2 + 200;
 

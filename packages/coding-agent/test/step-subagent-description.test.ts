@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 import type { ExtensionAPI, ToolDefinition } from "../src/core/extensions/types.ts";
 import { createStepSubagentExtension } from "../src/features/step-subagent.ts";
@@ -54,6 +55,9 @@ test("the registered subagent tool uses the shared description", () => {
 	} as unknown as ExtensionAPI;
 	createStepSubagentExtension({ agentDir: "/tmp/step-agent-test", configDirName: ".stepcode" })(api);
 	expect(tools.get("subagent")?.description).toBe(
-		buildSubagentToolDescription({ userAgentsDir: "/tmp/step-agent-test/agents", configDirName: ".stepcode" }),
+		buildSubagentToolDescription({
+			userAgentsDir: join(resolve("/tmp/step-agent-test"), "agents"),
+			configDirName: ".stepcode",
+		}),
 	);
 });

@@ -33,7 +33,9 @@ export function getCompletionCheckAttempts(options: CompletionCheckOptions): num
 	return attempts;
 }
 
-const GIT_TIMEOUT_MS = 5_000;
+// Full-suite parallel runs can delay process startup on Windows; keep the
+// bounded read budget above that noise without making it unbounded.
+const GIT_TIMEOUT_MS = 15_000;
 const GIT_MAX_BUFFER = 64 * 1024;
 
 function readGit(
@@ -73,7 +75,7 @@ function readGit(
 					// diff --quiet uses exit 1 for a difference. Neither decoded
 					// stdout nor killed/aborted commands can establish this result.
 					resolve({ stdout, exitCode: 1 });
-				} else reject(new Error(`Completion check: git ${args[0]} failed (limit: 5s / 64 KiB).`));
+				} else reject(new Error(`Completion check: git ${args[0]} failed (limit: 15s / 64 KiB).`));
 			},
 		);
 	});

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, expect, test } from "vitest";
 
 /**
@@ -52,7 +52,7 @@ function runJson(extraFlags: string[] = []): RunResult {
 	// The provider fixture runs offline; keep MCP from reaching the network.
 	writeFileSync(join(root, "config.toml"), "");
 	const entry = join(root, "entry.mjs");
-	writeFileSync(entry, `await import(${JSON.stringify(cli)});`);
+	writeFileSync(entry, `await import(${JSON.stringify(pathToFileURL(cli).href)});`);
 
 	const result = spawnSync(
 		process.execPath,

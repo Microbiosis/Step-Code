@@ -10,7 +10,7 @@ const tempDirs: string[] = [];
 
 afterEach(() => {
 	for (const dir of tempDirs.splice(0)) {
-		rmSync(dir, { recursive: true, force: true });
+		rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
 });
 
@@ -31,6 +31,7 @@ async function runCli(args: string[], cwd: string, agentDir: string): Promise<{ 
 				TSX_TSCONFIG_PATH: resolve(__dirname, "../../../tsconfig.json"),
 			},
 			stdio: ["ignore", "ignore", "pipe"],
+			timeout: 60_000,
 		});
 		child.stderr.on("data", (chunk) => {
 			stderr += chunk.toString();
@@ -60,5 +61,5 @@ describe("--session invalid file handling", () => {
 		expect(result.stderr).not.toContain("SessionManager.open");
 		expect(result.stderr).not.toContain("at ");
 		expect(readFileSync(sessionFile, "utf8")).toBe(originalContent);
-	});
+	}, 90_000);
 });

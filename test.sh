@@ -34,6 +34,18 @@ fi
 # Isolate user resources, credentials, temporary files, and tool configuration.
 temp_parent="${TMPDIR:-/tmp}"
 temp_parent="${temp_parent%/}"
+# The default Windows temp directory lives below the real user profile. Resource
+# discovery intentionally scans cwd ancestors, so those tests would otherwise
+# read the developer's own .claude/.agents/.pi directories and AGENTS.md files.
+# Prefer a writable, profile-independent parent when the platform provides one.
+case "$(uname -s)" in
+	MINGW* | MSYS* | CYGWIN*)
+		windows_temp_parent="${SYSTEMDRIVE:-C:}/Users/Public"
+		if [[ -d "$windows_temp_parent" && -w "$windows_temp_parent" ]]; then
+			temp_parent="$windows_temp_parent"
+		fi
+		;;
+esac
 test_root="$(mktemp -d "$temp_parent/step-test.XXXXXX")"
 git_askpass="$(type -P false)"
 readonly temp_parent test_root git_askpass
@@ -94,7 +106,7 @@ test_env=(
 )
 
 # Native Windows needs these inherited values to launch child processes.
-for name in SystemRoot SYSTEMROOT WINDIR COMSPEC PATHEXT; do
+for name in SystemRoot SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT; do
 	value="${!name-}"
 	[[ -z "$value" ]] || test_env+=("$name=$value")
 done

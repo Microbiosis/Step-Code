@@ -544,7 +544,8 @@ test("a transient progress write failure does not poison later writes", async ()
 	await mkdir(path.join(blocked, "progress.json"), { recursive: true });
 	const target = store as unknown as { path: string };
 	target.path = path.join(blocked, "progress.json");
-	await expect(store.update({ message: "first failure" })).rejects.toThrow(/EISDIR|ENOTDIR/);
+	// Windows reports EPERM when a rename target is an existing directory.
+	await expect(store.update({ message: "first failure" })).rejects.toThrow(/EISDIR|ENOTDIR|EPERM/);
 	target.path = paths.progressPath;
 	await store.update({ status: "completed", message: "recovered" });
 	expect(JSON.parse(await readFile(paths.progressPath, "utf8"))).toMatchObject({

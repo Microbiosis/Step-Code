@@ -118,7 +118,9 @@ describe("read-only git-committed check", () => {
 		git(cwd, "add", "source.txt");
 		expect((await check()).trackedDirty).toBe(true);
 		git(cwd, "commit", "--quiet", "-m", "task change");
-		const privateName = "private\n?? file $(ignored).txt";
+		// Windows forbids newlines and question marks in file names.
+		const privateName =
+			process.platform === "win32" ? "private file $(ignored).txt" : "private\n?? file $(ignored).txt";
 		writeFileSync(join(cwd, privateName), "more private contents\n");
 		const state = await check();
 		expect(state).toEqual({
@@ -162,7 +164,7 @@ describe("read-only git-committed check", () => {
 			writeFileSync(join(cwd, `sensitive-${index}-${"x".repeat(180)}`), "private contents");
 		}
 		await expect(createGitCompletionCheck(cwd, new AbortController().signal)).rejects.toThrow(
-			"Completion check: git status failed (limit: 5s / 64 KiB).",
+			"Completion check: git status failed (limit: 15s / 64 KiB).",
 		);
 	});
 

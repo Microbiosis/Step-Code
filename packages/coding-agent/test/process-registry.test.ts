@@ -82,6 +82,8 @@ function alive(pid: number): boolean {
 	} catch {
 		return false;
 	}
+	// Windows has no POSIX zombie state; kill(pid, 0) is sufficient there.
+	if (process.platform === "win32") return true;
 	try {
 		const state = execFileSync("ps", ["-o", "state=", "-p", String(pid)], { encoding: "utf8" }).trim();
 		return !state.startsWith("Z");
@@ -90,11 +92,17 @@ function alive(pid: number): boolean {
 	}
 }
 
-afterEach(() => {
-	releaseAllProcessesSync();
+afterEach(async () => {
+	if (process.platform === "win32") {
+		// Concurrent taskkill calls avoid serially exceeding Vitest's hook timeout.
+		const owners = [...new Set(listProcesses().map((entry) => entry.ownerId))];
+		await Promise.all(owners.map((owner) => releaseOwnerGracefully(owner, 100).catch(() => undefined)));
+	} else {
+		releaseAllProcessesSync();
+	}
 	for (const pid of spawned.splice(0)) {
 		try {
-			process.kill(-pid, "SIGKILL");
+			process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
 		} catch {
 			// Already gone.
 		}
@@ -138,15 +146,18 @@ describe("process registry", () => {
 		expect(alive(theirs)).toBe(true);
 	});
 
-	test("graceful release lets a SIGTERM handler run before the escalation", async () => {
+	test("release stops a tree after its grace window", async () => {
 		const { pid, marker } = await stubborn();
 		registerProcess({ pid, kind: "bash", ownerId: "session-a", label: "trap test" });
 
 		await releaseOwnerGracefully("session-a", 1_500);
 
-		// The child wrote its marker on SIGTERM, then the escalation stopped it.
-		expect(existsSync(marker)).toBe(true);
-		expect(readFileSync(marker, "utf8")).toBe("term");
+		// POSIX hosts deliver SIGTERM to the handler before escalation. Windows
+		// forcibly terminates console processes, so only the stop guarantee is shared.
+		if (process.platform !== "win32") {
+			expect(existsSync(marker)).toBe(true);
+			expect(readFileSync(marker, "utf8")).toBe("term");
+		}
 		expect(alive(pid)).toBe(false);
 	}, 20_000);
 

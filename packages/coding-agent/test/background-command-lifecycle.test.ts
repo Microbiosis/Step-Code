@@ -28,6 +28,8 @@ function alive(pid: number): boolean {
 	} catch {
 		return false;
 	}
+	// Windows has no POSIX zombie state; kill(pid, 0) is sufficient there.
+	if (process.platform === "win32") return true;
 	try {
 		const state = execFileSync("ps", ["-o", "state=", "-p", String(pid)], { encoding: "utf8" }).trim();
 		return !state.startsWith("Z");
@@ -83,8 +85,10 @@ const logs = new Set<string>();
 
 afterEach(async () => {
 	// Owner release is kind-agnostic on purpose, so this reaps every kind a test registered.
-	for (const owner of owners.splice(0)) await releaseOwnerGracefully(owner, 200).catch(() => undefined);
-	for (const dir of workspaces.splice(0)) rmSync(dir, { recursive: true, force: true });
+	await Promise.all(owners.splice(0).map((owner) => releaseOwnerGracefully(owner, 200).catch(() => undefined)));
+	for (const dir of workspaces.splice(0)) {
+		rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+	}
 	// A log file is a deliberate product artifact (it is how a stopped dev server stays inspectable),
 	// but this suite's own files are not the user's. Remove only the ones it created.
 	for (const log of logs) rmSync(log, { force: true });

@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { resolveFeedbackSession } from "../src/step/feedback/bundle.ts";
 import { prepareFeedbackEvidence } from "../src/step/feedback/evidence.ts";
@@ -31,11 +31,11 @@ async function fixture(): Promise<Fixture> {
 	const project = join(root, "project");
 	const other = join(root, "other");
 	for (const directory of [project, other]) {
-		const folder = join(sessions, `--${directory.replace(/^\//, "").replace(/[/:]/g, "-")}--`);
+		const folder = join(sessions, `--${directory.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`);
 		await mkdir(folder, { recursive: true });
 		await writeFile(
 			join(folder, "2026-10-23T00-00-00-000Z_session.jsonl"),
-			`${JSON.stringify({ type: "session", id: `session-${directory.split("/").pop()}`, cwd: directory })}\n`,
+			`${JSON.stringify({ type: "session", id: `session-${basename(directory)}`, cwd: directory })}\n`,
 		);
 	}
 	return {
@@ -74,7 +74,7 @@ describe("feedback session resolution follows the session's project", () => {
 			env,
 		});
 		expect(evidence.sessionId).toBe("session-other");
-		expect(evidence.summary?.cwd?.endsWith("/other")).toBe(true);
+		expect(basename(evidence.summary?.cwd ?? "")).toBe("other");
 	});
 
 	test("a project with no session of its own attaches nothing", async () => {

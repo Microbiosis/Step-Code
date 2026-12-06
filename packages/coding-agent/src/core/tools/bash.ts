@@ -137,6 +137,8 @@ export function createLocalShellOperations(
 				env: env ?? getShellEnv(agentDir),
 				stdout: "pipe",
 				stderr: "pipe",
+				// Windows PowerShell drops piped output when launched detached.
+				detached: process.platform !== "win32" || shellName !== "PowerShell",
 			});
 			if (child.pid) trackDetachedChildPid(child.pid);
 			// The child is spawned detached (its own process group), so it survives a host that dies

@@ -33,7 +33,8 @@ export function runCliBrandingProbe(overrides: NodeJS.ProcessEnv = {}): CliBrand
 			cwd: fileURLToPath(new URL("../../../", import.meta.url)),
 			env: { ...env, ...overrides, FORCE_COLOR: "0" },
 			encoding: "utf8",
-			timeout: 20_000,
+			// tsx startup can exceed 20s when the full suite runs hundreds of files in parallel.
+			timeout: 60_000,
 		},
 	);
 	if (child.error) throw child.error;

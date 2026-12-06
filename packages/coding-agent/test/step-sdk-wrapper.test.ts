@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
@@ -97,7 +97,7 @@ describe("Step Pi session wrappers", () => {
 		});
 
 		try {
-			expect(session.sessionManager.getSessionDir()).toContain(`${join(agentDir, "sessions")}/`);
+			expect(session.sessionManager.getSessionDir()).toContain(`${join(agentDir, "sessions")}${sep}`);
 			expect(session.sessionManager.getSessionDir()).not.toBe(staleSessionDir);
 		} finally {
 			session.dispose();

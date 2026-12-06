@@ -20,7 +20,7 @@ const codingAgentDistDir = join(codingAgentDir, "dist");
 const bundleDir = join(codingAgentDistDir, "bundle");
 const stepBuildDefines = readStepBuildDefines();
 const banner = {
-	js: 'import { createRequire as __piCreateRequire } from "node:module"; const require = __piCreateRequire(import.meta.url);',
+	js: 'import { createRequire as __piCreateRequire } from "node:module"; const require = __piCreateRequire(import.meta.url); var __dirname = import.meta.dirname; var __filename = import.meta.filename;',
 };
 const allowedExternalPackages = new Set([
 	"@silvia-odwyer/photon-node",
@@ -180,7 +180,18 @@ function outputBytes(metafiles) {
 // stays self-contained despite the entry now living in the app package. Always
 // rebuild rather than trusting a pre-existing dist/main.js: a stale app compile
 // from an earlier checkout would otherwise be baked into the bundle.
-execFileSync("npm", ["--prefix", appEntryDir, "run", "build"], { stdio: "inherit", cwd: repoRoot });
+const buildArgs = ["--prefix", appEntryDir, "run", "build"];
+const npmExecPath = process.env.npm_execpath;
+if (npmExecPath && /\.(?:c?js|mjs)$/iu.test(npmExecPath)) {
+	execFileSync(process.execPath, [npmExecPath, ...buildArgs], { stdio: "inherit", cwd: repoRoot });
+} else {
+	const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+	execFileSync(npmCommand, buildArgs, {
+		stdio: "inherit",
+		cwd: repoRoot,
+		...(process.platform === "win32" ? { shell: true } : {}),
+	});
+}
 
 for (const entry of [
 	join(appEntryDistDir, "main.js"),

@@ -1391,7 +1391,7 @@ describe("ModelRegistry", () => {
 
 		test("apiKey with ! prefix handles multiline output (uses trimmed result)", async () => {
 			writeRawModelsJson({
-				"custom-provider": providerWithApiKey("!printf 'line1\\nline2'"),
+				"custom-provider": providerWithApiKey(`!node -e "console.log('line1');console.log('line2')"`),
 			});
 
 			const registry = await createModelRegistry(authStorage, modelsJsonPath);

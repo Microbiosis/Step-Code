@@ -1,7 +1,13 @@
 import { execFileSync, spawn } from "node:child_process";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ExtensionAPI } from "../src/core/extensions/types.ts";
-import { forgetProcess, registerProcess, releaseAllProcessesSync } from "../src/core/process-registry.ts";
+import {
+	forgetProcess,
+	listProcesses,
+	registerProcess,
+	releaseAllProcessesSync,
+	releaseOwnerGracefully,
+} from "../src/core/process-registry.ts";
 import { createStepPsExtension } from "../src/features/step-ps.ts";
 
 const spawned: number[] = [];
@@ -12,6 +18,8 @@ function alive(pid: number): boolean {
 	} catch {
 		return false;
 	}
+	// Windows has no POSIX zombie state; kill(pid, 0) is sufficient there.
+	if (process.platform === "win32") return true;
 	try {
 		const state = execFileSync("ps", ["-o", "state=", "-p", String(pid)], { encoding: "utf8" }).trim();
 		return !state.startsWith("Z");
@@ -52,8 +60,13 @@ async function runPs(sessionId: string, args: string, mode = "tui"): Promise<str
 	return notify.mock.calls.map(([message]) => message as string).join("\n");
 }
 
-afterEach(() => {
-	releaseAllProcessesSync();
+afterEach(async () => {
+	if (process.platform === "win32") {
+		const owners = [...new Set(listProcesses().map((entry) => entry.ownerId))];
+		await Promise.all(owners.map((owner) => releaseOwnerGracefully(owner, 100).catch(() => undefined)));
+	} else {
+		releaseAllProcessesSync();
+	}
 	for (const pid of spawned.splice(0)) {
 		try {
 			process.kill(pid, "SIGKILL");

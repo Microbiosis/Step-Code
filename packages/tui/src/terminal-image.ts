@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export type ImageProtocol = "kitty" | "iterm2" | null;
@@ -647,9 +647,13 @@ export function hyperlink(text: string, url: string): string {
 
 /** Shorten home-prefixed absolute paths to ~/... for compact display. */
 function shortenImagePath(filename: string): string {
+	if (!isAbsolute(filename)) return filename;
 	const home = homedir();
-	if (home && (filename === home || filename.startsWith(`${home}/`) || filename.startsWith(`${home}\\`))) {
-		return `~${filename.slice(home.length)}`;
+	if (!home) return filename;
+	const rel = relative(home, filename);
+	if (rel === "") return "~";
+	if (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) {
+		return `~/${rel.split(sep).join("/")}`;
 	}
 	return filename;
 }

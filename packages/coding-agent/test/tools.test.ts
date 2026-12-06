@@ -23,9 +23,9 @@ const bashTool = createBashTool(process.cwd());
 const grepTool = createGrepTool(process.cwd());
 const findTool = createFindTool(process.cwd());
 const lsTool = createLsTool(process.cwd());
-// A root process can write mode-0444 files, so filesystem permission tests are
-// not meaningful in the release-builder's root container.
-const runsAsRoot = process.platform !== "win32" && process.getuid?.() === 0;
+// POSIX mode bits are not enforced on Windows, and root can write mode-0444
+// files, so permission-denial tests are meaningless in both environments.
+const skipsPermissionTests = process.platform === "win32" || process.getuid?.() === 0;
 
 // Helper to extract text from content blocks
 function getTextOutput(result: any): string {
@@ -424,7 +424,7 @@ describe("Coding Agent Tools", () => {
 			expect(readFileSync(testFile, "utf-8")).toBe(originalContent);
 		});
 
-		it.skipIf(runsAsRoot)("should include EACCES for read-only files", async () => {
+		it.skipIf(skipsPermissionTests)("should include EACCES for read-only files", async () => {
 			const testFile = join(testDir, "edit-readonly.txt");
 			writeFileSync(testFile, "hello\n");
 			chmodSync(testFile, 0o444);
@@ -463,7 +463,7 @@ describe("Coding Agent Tools", () => {
 			expect(result).toEqual({ error: `Could not edit file: ${missingFile}. Error code: ENOENT.` });
 		});
 
-		it.skipIf(runsAsRoot)("should include EACCES in diff preview for unreadable files", async () => {
+		it.skipIf(skipsPermissionTests)("should include EACCES in diff preview for unreadable files", async () => {
 			const unreadableFile = join(testDir, "unreadable-preview.txt");
 			writeFileSync(unreadableFile, "hello\n");
 			chmodSync(unreadableFile, 0o222);
@@ -833,7 +833,8 @@ describe("Coding Agent Tools", () => {
 			writeFileSync(testFile, "target\n");
 
 			const result = await grepTool.execute("test-call-grep-injection", {
-				pattern: `--pre=${payload}`,
+				// Ripgrep treats backslashes in a Windows path as regex escapes.
+				pattern: `--pre=${payload.replace(/\\/g, "/")}`,
 				path: testDir,
 			});
 

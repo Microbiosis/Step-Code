@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type {
 	SessionIndex,
@@ -54,7 +55,7 @@ describe("session search service params", () => {
 		expect(parseSearchQueryParams({ q: "migration", cwd: "/work/app/../app" })).toEqual({
 			text: "migration",
 			limit: 20,
-			cwd: "/work/app",
+			cwd: resolve("/work/app"),
 		});
 		expect(parseSessionListParams(undefined)).toEqual({ limit: 50 });
 	});
@@ -94,6 +95,7 @@ describe("createSessionSearchService", () => {
 				{
 					path: "/s/a.jsonl",
 					id: "a",
+					// Session rows come back from the index untouched; only query params are normalised.
 					cwd: "/work",
 					created: 1000,
 					modified: 2000,
@@ -103,7 +105,7 @@ describe("createSessionSearchService", () => {
 			],
 			nextCursor: "next",
 		});
-		expect(calls.list).toEqual([{ limit: 50, cwd: "/work", cursor: "c1" }]);
+		expect(calls.list).toEqual([{ limit: 50, cwd: resolve("/work"), cursor: "c1" }]);
 
 		expect(await all(service.call("index.status", undefined))).toEqual([
 			{ state: "ready", indexed: 1, total: 1, pending: 0, errors: 0 },

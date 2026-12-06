@@ -2,6 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 
 const workspaces: string[] = [];
@@ -18,6 +19,8 @@ function alive(pid: number): boolean {
 	} catch {
 		return false;
 	}
+	// Windows has no POSIX zombie state; kill(pid, 0) is sufficient there.
+	if (process.platform === "win32") return true;
 	try {
 		const state = execFileSync("ps", ["-o", "state=", "-p", String(pid)], { encoding: "utf8" }).trim();
 		return !state.startsWith("Z");
@@ -49,12 +52,14 @@ afterEach(() => {
 function foregroundHostScript(bashModulePath: string, readyPath: string): string {
 	// The command writes its own pid, then idles. It runs in the shell's own process group, so
 	// nothing in-process can reclaim it once the host is gone.
-	const childScript = `const fs=require("node:fs");fs.writeFileSync(${JSON.stringify(readyPath)},String(process.pid));setInterval(()=>{},1<<30)`;
+	// Git Bash re-interprets backslashes inside the quoted -e program.
+	const readyLiteral = JSON.stringify(readyPath.replace(/\\/g, "/"));
+	const childScript = `const fs=require("node:fs");fs.writeFileSync(${readyLiteral},String(process.pid));setInterval(()=>{},1<<30)`;
 	return [
 		'import { writeFileSync } from "node:fs";',
 		`import { createLocalBashOperations } from ${JSON.stringify(bashModulePath)};`,
 		"const operations = createLocalBashOperations();",
-		`const command = ${JSON.stringify(`${process.execPath} -e ${JSON.stringify(childScript)}`)};`,
+		`const command = ${JSON.stringify(`${JSON.stringify(process.execPath)} -e ${JSON.stringify(childScript)}`)};`,
 		"const running = operations.exec(command, process.cwd(), { onData: () => {} });",
 		"void running;",
 		"setInterval(() => {}, 1 << 30);",
@@ -69,7 +74,7 @@ describe("foreground command parent-death guard", () => {
 		const hostFile = path.join(dir, "host.mts");
 		writeFileSync(
 			hostFile,
-			foregroundHostScript(path.resolve(__dirname, "../src/core/tools/bash.ts"), ready),
+			foregroundHostScript(pathToFileURL(path.resolve(__dirname, "../src/core/tools/bash.ts")).href, ready),
 			"utf8",
 		);
 
