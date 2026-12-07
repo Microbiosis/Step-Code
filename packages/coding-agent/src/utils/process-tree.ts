@@ -16,6 +16,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { childEnvironment } from "@step-harness/agent-core";
 
 /**
  * Long enough for a shell `trap ... TERM` handler to run its own cleanup.
@@ -133,7 +134,7 @@ function spawnWindowsTaskkill(pid: number, force: boolean): Promise<void> {
 			const child: ChildProcess = spawn(
 				join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
 				windowsTaskkillArgs(pid, force),
-				{ detached: true, stdio: "ignore", windowsHide: true },
+				{ env: childEnvironment(), detached: true, stdio: "ignore", windowsHide: true },
 			);
 			child.once("error", () => resolve());
 			child.once("close", () => resolve());
