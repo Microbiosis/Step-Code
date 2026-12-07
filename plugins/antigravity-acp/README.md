@@ -18,7 +18,7 @@ The plugin contributes an ACP process declaration and a StepCode skill. StepCode
 
 ## Bundled skill
 
-`antigravity-acp-troubleshooting` guides StepCode through general Antigravity ACP usage and failure diagnosis: permission policy, authentication, process cancellation, output capture, and log inspection. StepCode loads this skill into its own skill registry; it is not injected into Antigravity.
+`acp-plugin-troubleshooting` provides generalized ACP plugin guidance for any task and any external Agent: permission denial from any tool, authentication, process cancellation, output capture, protocol errors, and log inspection. StepCode loads this skill into its own skill registry; it is not injected into Antigravity.
 
 ## Security boundary
 

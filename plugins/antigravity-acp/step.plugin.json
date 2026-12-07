@@ -2,7 +2,7 @@
   "id": "antigravity-acp",
   "name": "Antigravity ACP",
   "description": "Host Google Antigravity as an external Agent Client Protocol agent through step acp.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "skills": ["skills"],
   "externalAgents": [
     {

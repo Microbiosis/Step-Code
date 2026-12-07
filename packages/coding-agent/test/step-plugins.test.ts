@@ -137,7 +137,11 @@ describe("Step plugin marketplace facade", () => {
 		expect(skillRoot).toBeDefined();
 		const loaded = loadSkillsFromDir({ dir: skillRoot!, source: "plugin" });
 		expect(loaded.diagnostics).toEqual([]);
-		expect(loaded.skills.map((skill) => skill.name)).toEqual(["antigravity-acp-troubleshooting"]);
+		expect(loaded.skills.map((skill) => skill.name)).toEqual(["acp-plugin-troubleshooting"]);
+		expect(loaded.skills[0]?.description).toContain("任意任务");
+		const skillContent = await readFile(loaded.skills[0]!.filePath, "utf8");
+		expect(skillContent).toContain("不要只根据工具名判断");
+		expect(skillContent).toContain("`--approval` 是 StepCode 宿主参数");
 	});
 
 	test("lists each plugin once when the same marketplace is reachable from two roots", async () => {

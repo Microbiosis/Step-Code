@@ -5,7 +5,7 @@ Inherits the [root rules](../AGENTS.md). This directory contains public built-in
 ## Responsibilities and entry points
 
 - `playwright/step.plugin.json`, `steppage/step.plugin.json`, `minimax-code-acp/step.plugin.json`, `antigravity-acp/step.plugin.json`: built-in plugin identity, MCP services, provisioning, and external ACP agent declarations.
-- `antigravity-acp/skills/antigravity-acp-troubleshooting/SKILL.md`: bundled StepCode guidance for ACP permission, authentication, cancellation, output, and log diagnosis.
+- `antigravity-acp/skills/acp-plugin-troubleshooting/SKILL.md`: bundled StepCode guidance for generalized ACP permission, authentication, cancellation, output, protocol, and log diagnosis.
 - `packages/coding-agent/src/step/plugins.ts`: manifest parsing, marketplaces, installation, contribution discovery, and the binary's embedded `BUILTIN_MARKETPLACE_FILES`.
 - `packages/coding-agent/src/step/mcp.ts`, `mcp-environment.ts`, `path-containment.ts`: service connections, tool publication, effective environments, and resource path boundaries.
 - Supported skill, agent, command, entry, MCP, and `externalAgents` declaration fields are defined by `StepPluginManifest` and its parsers. `externalAgents` is an explicit StepCode extension for executable ACP clients, not part of the base plugin format or ACP itself.
