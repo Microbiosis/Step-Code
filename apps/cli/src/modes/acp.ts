@@ -14,6 +14,12 @@ import {
 	WorkspacePolicy,
 	WorkspaceTerminalManager,
 } from "./acp-host.ts";
+import {
+	type DelegatedPermissionEvent,
+	FilePermissionBroker,
+	listDelegatedPermissions,
+	writeDelegatedDecision,
+} from "./acp-permission-broker.ts";
 
 export interface AcpExternalAgent {
 	id: string;
@@ -35,6 +41,14 @@ export interface AcpModeOptions {
 	workspaces: string[];
 	mode: "text" | "json";
 	approval: AcpApprovalPolicy;
+	/** Delegation directory shared with the deciding process. */
+	permissionDir?: string;
+	/** Seconds before an undecided delegated request is rejected. */
+	permissionTimeoutSeconds: number;
+	/** List pending delegated requests in permissionDir and exit. */
+	listPermissions: boolean;
+	/** Answer a delegated request: [requestId, decision]. */
+	decide?: { requestId: string; decision: string };
 	agentId?: string;
 	listAgents: boolean;
 	prompt?: string;
@@ -72,7 +86,14 @@ Options:
   --agent <id>           Installed plugin agent (plugin-id:agent-id)
   --list-agents          List installed plugin agents and exit
   --mode <text|json>     Output channel (default: text)
-  --approval <policy>    confirm, allow, or deny (default: confirm)
+  --approval <policy>    confirm, allow, deny, or delegate (default: confirm)
+  --permission-dir <dir> Delegation directory (required with --approval delegate)
+  --permission-timeout <seconds>
+                         Reject undecided delegated requests after this time (default: 600)
+  --list-permissions     Print pending delegated requests in --permission-dir as JSON and exit
+  --decide <id> <decision>
+                         Answer a delegated request in --permission-dir and exit; decision is
+                         allow, allow_always, reject, reject_always, cancel, or an option id
   -h, --help             Show this help
 `;
 
@@ -97,6 +118,10 @@ export function parseAcpArgs(args: string[]): AcpModeOptions {
 	const workspaces: string[] = [];
 	let mode: AcpModeOptions["mode"] = "text";
 	let approval: AcpApprovalPolicy = "confirm";
+	let permissionDir: string | undefined;
+	let permissionTimeoutSeconds = 600;
+	let listPermissions = false;
+	let decide: AcpModeOptions["decide"];
 	let agentId: string | undefined;
 	let listAgents = false;
 	let help = false;
@@ -123,6 +148,26 @@ export function parseAcpArgs(args: string[]): AcpModeOptions {
 			listAgents = true;
 			continue;
 		}
+		if (name === "--list-permissions") {
+			listPermissions = true;
+			continue;
+		}
+		if (name === "--decide") {
+			const requestId = args[index + 1];
+			const decision = args[index + 2];
+			if (
+				inline !== undefined ||
+				!requestId ||
+				!decision ||
+				requestId.startsWith("--") ||
+				decision.startsWith("--")
+			) {
+				throw new Error("--decide requires <request-id> <decision>");
+			}
+			decide = { requestId, decision };
+			index += 2;
+			continue;
+		}
 		if (name === "--arg") {
 			const value = inline ?? args[index + 1];
 			if (value === undefined) throw new Error(`${name} requires a value`);
@@ -132,7 +177,18 @@ export function parseAcpArgs(args: string[]): AcpModeOptions {
 			if (inline === undefined) index += 1;
 			continue;
 		}
-		if (!["--command", "--cwd", "--workspace", "--mode", "--approval", "--agent"].includes(name)) {
+		if (
+			![
+				"--command",
+				"--cwd",
+				"--workspace",
+				"--mode",
+				"--approval",
+				"--agent",
+				"--permission-dir",
+				"--permission-timeout",
+			].includes(name)
+		) {
 			throw new Error(`Unknown option: ${name}`);
 		}
 		const parsed = optionValue(args, index, name, inline);
@@ -155,11 +211,27 @@ export function parseAcpArgs(args: string[]): AcpModeOptions {
 				mode = parsed.value;
 				break;
 			case "--approval":
-				if (parsed.value !== "confirm" && parsed.value !== "allow" && parsed.value !== "deny") {
+				if (
+					parsed.value !== "confirm" &&
+					parsed.value !== "allow" &&
+					parsed.value !== "deny" &&
+					parsed.value !== "delegate"
+				) {
 					throw new Error(`Invalid value for --approval: ${parsed.value}`);
 				}
 				approval = parsed.value;
 				break;
+			case "--permission-dir":
+				permissionDir = parsed.value;
+				break;
+			case "--permission-timeout": {
+				const seconds = Number(parsed.value);
+				if (!Number.isFinite(seconds) || seconds <= 0) {
+					throw new Error(`Invalid value for --permission-timeout: ${parsed.value}`);
+				}
+				permissionTimeoutSeconds = seconds;
+				break;
+			}
 			case "--agent":
 				agentId = parsed.value;
 				break;
@@ -171,7 +243,16 @@ export function parseAcpArgs(args: string[]): AcpModeOptions {
 	if (agentId && (commandExplicit || argsExplicit)) {
 		throw new Error("--agent cannot be combined with --command or --arg");
 	}
-	if (!help && !listAgents && !agentId && !command) {
+	const permissionCommand = listPermissions || decide !== undefined;
+	if (listPermissions && decide) throw new Error("--list-permissions cannot be combined with --decide");
+	if ((approval === "delegate" || permissionCommand) && !permissionDir) {
+		throw new Error(
+			permissionCommand
+				? "--list-permissions and --decide require --permission-dir"
+				: "--approval delegate requires --permission-dir",
+		);
+	}
+	if (!help && !listAgents && !permissionCommand && !agentId && !command) {
 		throw new Error("--command is required unless --agent is selected");
 	}
 	return {
@@ -181,6 +262,10 @@ export function parseAcpArgs(args: string[]): AcpModeOptions {
 		workspaces,
 		mode,
 		approval,
+		...(permissionDir ? { permissionDir } : {}),
+		permissionTimeoutSeconds,
+		listPermissions,
+		...(decide ? { decide } : {}),
 		...(agentId ? { agentId } : {}),
 		listAgents,
 		...(positional.length > 0 ? { prompt: positional.join(" ") } : {}),
@@ -302,6 +387,17 @@ export async function runAcpMode(
 		io.writeOut(USAGE);
 		return 0;
 	}
+	if (options.listPermissions) {
+		io.writeOut(`${JSON.stringify(listDelegatedPermissions(options.permissionDir!), null, 2)}\n`);
+		return 0;
+	}
+	if (options.decide) {
+		const request = writeDelegatedDecision(options.permissionDir!, options.decide.requestId, options.decide.decision);
+		io.writeOut(
+			`${JSON.stringify({ type: "permission_answered", requestId: request.requestId, decision: options.decide.decision })}\n`,
+		);
+		return 0;
+	}
 	if (options.listAgents) {
 		const { agents, warnings } = await loadExternalAgents(io);
 		writeDiscoveryWarnings(io, warnings);
@@ -358,7 +454,36 @@ export async function runAcpMode(
 				io.writeOut(lastText);
 			}
 		};
-		const handlers = createAcpHandlers({ workspace, terminals, policy: options.approval, io, onUpdate });
+		const emitPermissionEvent = (event: DelegatedPermissionEvent): void => {
+			// JSON mode keeps protocol events on stdout; text mode reports them on the diagnostic channel.
+			if (options.mode === "json") io.writeOut(`${JSON.stringify(event)}\n`);
+			else if (event.type === "permission_request") {
+				io.writeErr(
+					`[permission pending] ${event.request.requestId} ${event.request.summary} ` +
+						`(answer: step acp --permission-dir <dir> --decide ${event.request.requestId} <allow|reject>)\n`,
+				);
+			} else {
+				io.writeErr(
+					`[permission ${event.timedOut ? "timed out" : "decided"}] ${event.requestId} ${event.decision}\n`,
+				);
+			}
+		};
+		const broker =
+			options.approval === "delegate"
+				? new FilePermissionBroker({
+						dir: resolve(options.permissionDir!),
+						timeoutMs: options.permissionTimeoutSeconds * 1000,
+						emit: emitPermissionEvent,
+					})
+				: undefined;
+		const handlers = createAcpHandlers({
+			workspace,
+			terminals,
+			policy: options.approval,
+			io,
+			...(broker ? { broker } : {}),
+			onUpdate,
+		});
 		const connectOptions: ConnectAcpSessionOptions = {
 			cwd,
 			additionalDirectories: workspaces,

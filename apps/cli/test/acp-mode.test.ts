@@ -150,9 +150,102 @@ describe("step acp argument parsing", () => {
 		expect(() => parseAcpArgs(["--mode", "yaml"])).toThrow(/invalid value/i);
 		expect(() => parseAcpArgs(["hello"])).toThrow(/--command is required/i);
 	});
+
+	it("parses delegated approval and permission answering commands", () => {
+		expect(
+			parseAcpArgs([
+				"--agent",
+				"p:a",
+				"--approval",
+				"delegate",
+				"--permission-dir",
+				"perm",
+				"--permission-timeout",
+				"30",
+				"hello",
+			]),
+		).toMatchObject({ approval: "delegate", permissionDir: "perm", permissionTimeoutSeconds: 30, prompt: "hello" });
+		expect(parseAcpArgs(["--agent", "p:a", "hello"])).toMatchObject({ permissionTimeoutSeconds: 600 });
+		expect(parseAcpArgs(["--permission-dir", "perm", "--list-permissions"])).toMatchObject({ listPermissions: true });
+		expect(parseAcpArgs(["--permission-dir", "perm", "--decide", "abc", "allow"])).toMatchObject({
+			decide: { requestId: "abc", decision: "allow" },
+		});
+		expect(() => parseAcpArgs(["--agent", "p:a", "--approval", "delegate", "hi"])).toThrow(/--permission-dir/);
+		expect(() => parseAcpArgs(["--list-permissions"])).toThrow(/--permission-dir/);
+		expect(() => parseAcpArgs(["--permission-dir", "perm", "--decide", "abc"])).toThrow(/--decide requires/);
+		expect(() => parseAcpArgs(["--agent", "p:a", "--permission-timeout", "0", "hi"])).toThrow(/invalid value/i);
+	});
 });
 
 describe("step acp output", () => {
+	it("delegates agent permission requests to the launching process in JSON mode", async () => {
+		const permissionDir = await mkdtemp(join(tmpdir(), "step-acp-delegate-mode-"));
+		tempRoots.push(permissionDir);
+		const out: string[] = [];
+		const io = memoryIO({ writeOut: vi.fn((text: string) => out.push(text)) });
+		const connect: typeof import("@step-harness/acp-adapter").connectAcpSession = async (options) => ({
+			sessionId: "session-1",
+			initializeResponse: { protocolVersion: 1 },
+			prompt: async () => {
+				const response = await options.handlers.onPermission(
+					{
+						sessionId: "session-1",
+						toolCall: { toolCallId: "t1", kind: "execute", title: "echo PERM_OK", status: "pending" },
+						options: [
+							{ optionId: "allow", name: "Allow", kind: "allow_once" },
+							{ optionId: "deny", name: "Deny", kind: "reject_once" },
+						],
+					},
+					new AbortController().signal,
+				);
+				const text = response.outcome.outcome === "selected" ? response.outcome.optionId : "cancelled";
+				await options.handlers.onUpdate({
+					sessionId: "session-1",
+					update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+				});
+				return { stopReason: "end_turn" };
+			},
+			cancel: async () => {},
+			close: async () => {},
+		});
+		const run = runAcpMode(
+			parseAcpArgs([
+				"--command",
+				"fake-agent",
+				"--mode",
+				"json",
+				"--approval",
+				"delegate",
+				"--permission-dir",
+				permissionDir,
+				"hello",
+			]),
+			io,
+			connect,
+		);
+		let requestId: string | undefined;
+		for (let attempt = 0; attempt < 400 && !requestId; attempt += 1) {
+			const listed: string[] = [];
+			await runAcpMode(
+				parseAcpArgs(["--permission-dir", permissionDir, "--list-permissions"]),
+				memoryIO({ writeOut: (text: string) => listed.push(text) }),
+			);
+			requestId = JSON.parse(listed.join(""))[0]?.requestId;
+			if (!requestId) await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		expect(requestId).toBeDefined();
+		await runAcpMode(parseAcpArgs(["--permission-dir", permissionDir, "--decide", requestId!, "allow"]), memoryIO());
+		await expect(run).resolves.toBe(0);
+		const events = out.join("").trim().split("\n").map((line) => JSON.parse(line));
+		expect(events.map((event) => event.type)).toEqual([
+			"permission_request",
+			"permission_decided",
+			"session_update",
+			"stop",
+		]);
+		expect(events[0].request).toMatchObject({ requestId, type: "permission" });
+		expect(events[2].notification.update.content.text).toBe("allow");
+	});
 	it("streams agent text to stdout and keeps diagnostics on stderr", async () => {
 		const io = memoryIO();
 		const calls: ConnectAcpSessionOptions[] = [];

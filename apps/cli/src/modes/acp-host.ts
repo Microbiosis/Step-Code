@@ -19,8 +19,13 @@ import {
 	type WaitForTerminalExitResponse,
 	type WriteTextFileRequest,
 } from "@step-harness/acp-adapter";
+import type { DelegatedPermissionOption, PermissionBroker } from "./acp-permission-broker.ts";
 
-export type AcpApprovalPolicy = "confirm" | "allow" | "deny";
+/**
+ * `delegate` hands every permission decision to the process that launched
+ * `step acp` (for example a parent agent) through a PermissionBroker.
+ */
+export type AcpApprovalPolicy = "confirm" | "allow" | "deny" | "delegate";
 
 export interface AcpHostIO {
 	env: NodeJS.ProcessEnv;
@@ -235,7 +240,7 @@ function formatPermissionRequest(request: RequestPermissionRequest): string {
 	return `ACP permission requested: ${label}${kind}${status}`;
 }
 
-function choosePermissionOption(options: PermissionOption[], policy: AcpApprovalPolicy): PermissionOption | undefined {
+function choosePermissionOption(options: PermissionOption[], policy: "allow" | "deny"): PermissionOption | undefined {
 	if (policy === "allow") {
 		return (
 			options.find((option) => option.kind === "allow_once") ??
@@ -248,19 +253,34 @@ function choosePermissionOption(options: PermissionOption[], policy: AcpApproval
 	);
 }
 
+const HOST_DECISION_OPTIONS: DelegatedPermissionOption[] = [
+	{ optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+	{ optionId: "reject-once", name: "Deny", kind: "reject_once" },
+];
+
 async function authorize(
 	io: AcpHostIO,
 	policy: AcpApprovalPolicy,
-	message: string,
+	broker: PermissionBroker | undefined,
+	request: { type: "write" | "terminal"; summary: string; details: unknown },
 	signal: AbortSignal,
 ): Promise<boolean> {
 	throwIfAborted(signal);
 	if (policy === "allow") return true;
+	if (policy === "delegate") {
+		if (!broker) return false;
+		const result = await broker.request({ ...request, options: HOST_DECISION_OPTIONS }, signal);
+		throwIfAborted(signal);
+		return result.optionId === "allow-once";
+	}
 	if (policy === "deny" || !io.isInteractive) return false;
-	const selected = await io.confirm(message, [
-		{ id: "allow-once", label: "Allow once" },
-		{ id: "reject-once", label: "Deny" },
-	]);
+	const selected = await io.confirm(
+		request.summary,
+		HOST_DECISION_OPTIONS.map(({ optionId, name }) => ({
+			id: optionId,
+			label: name,
+		})),
+	);
 	throwIfAborted(signal);
 	return selected === "allow-once";
 }
@@ -270,16 +290,39 @@ export interface CreateAcpHandlersOptions {
 	terminals: WorkspaceTerminalManager;
 	policy: AcpApprovalPolicy;
 	io: AcpHostIO;
+	/** Required when policy is `delegate`; without it delegated requests fail closed. */
+	broker?: PermissionBroker;
 	onUpdate(notification: SessionNotification): Promise<void> | void;
 }
 
 /** Build the host callbacks advertised to the ACP agent. */
 export function createAcpHandlers(options: CreateAcpHandlersOptions): AcpClientHandlers {
-	const { workspace, terminals, policy, io, onUpdate } = options;
+	const { workspace, terminals, policy, io, broker, onUpdate } = options;
 	return {
 		onUpdate,
 		onPermission: async (request, signal) => {
 			throwIfAborted(signal);
+			if (policy === "delegate") {
+				const selected = broker
+					? await broker.request(
+							{
+								type: "permission",
+								summary: formatPermissionRequest(request),
+								options: request.options.map((option) => ({
+									optionId: option.optionId,
+									name: option.name,
+									kind: option.kind,
+								})),
+								details: request.toolCall,
+							},
+							signal,
+						)
+					: { cancelled: false, optionId: choosePermissionOption(request.options, "deny")?.optionId };
+				throwIfAborted(signal);
+				return selected.optionId
+					? { outcome: { outcome: "selected", optionId: selected.optionId } }
+					: { outcome: { outcome: "cancelled" } };
+			}
 			if (policy === "confirm" && io.isInteractive) {
 				const selected = await io.confirm(
 					formatPermissionRequest(request),
@@ -306,14 +349,36 @@ export function createAcpHandlers(options: CreateAcpHandlersOptions): AcpClientH
 		},
 		onWriteTextFile: async (request: WriteTextFileRequest, signal) => {
 			const path = workspace.assertInside(request.path);
-			if (!(await authorize(io, policy, `ACP write requested: ${request.path}`, signal))) {
+			const approved = await authorize(
+				io,
+				policy,
+				broker,
+				{
+					type: "write",
+					summary: `ACP write requested: ${request.path}`,
+					details: { path: request.path, bytes: Buffer.byteLength(request.content, "utf8") },
+				},
+				signal,
+			);
+			if (!approved) {
 				throw new Error("User denied ACP file write");
 			}
 			mkdirSync(dirname(path), { recursive: true });
 			writeFileSync(path, request.content, "utf8");
 		},
 		onCreateTerminal: async (request, signal) => {
-			if (!(await authorize(io, policy, `ACP terminal requested: ${request.command}`, signal))) {
+			const approved = await authorize(
+				io,
+				policy,
+				broker,
+				{
+					type: "terminal",
+					summary: `ACP terminal requested: ${[request.command, ...(request.args ?? [])].join(" ")}`,
+					details: { command: request.command, args: request.args ?? [], cwd: request.cwd },
+				},
+				signal,
+			);
+			if (!approved) {
 				throw new Error("User denied ACP terminal");
 			}
 			return terminals.create(request, signal);
