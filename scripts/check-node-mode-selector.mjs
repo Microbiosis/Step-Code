@@ -50,6 +50,8 @@ const CROSS_SPAWN_MODULE = "cross-spawn";
 /** Files that may name the selector in code, each for one reason. */
 const ALLOWED = new Set([
 	"packages/agent-core/src/harness/env/child-environment.ts",
+	// The ACP adapter may not depend on agent-core, so it filters the selector itself.
+	"packages/acp-adapter/src/environment.ts",
 	"apps/desktop/src/server-host.ts",
 	"apps/desktop/src/node-environment.ts",
 	"apps/cli/src/bootstrap/environment.ts",
@@ -479,7 +481,9 @@ function isSafeEnvValue(node, envBindings) {
 		if (
 			name === "childEnvironment" ||
 			name === "nodeModeEnvironment" ||
-			name === "buildSubagentChildEnv"
+			name === "buildSubagentChildEnv" ||
+			// Allowlist-only environment for external ACP agents; never forwards the selector.
+			name === "resolveAcpEnvironment"
 		) {
 			return true;
 		}
@@ -793,6 +797,16 @@ function runSelfTest() {
 		"packages/coding-agent/src/core/exec.ts",
 		'const options = { env: childEnvironment() }; execSync("echo ok", options);',
 	);
+	expectClean(
+		"packages/acp-adapter/src/process.ts",
+		'const env = resolveAcpEnvironment(process.env, declared); spawn(command, args, { env, stdio: "pipe" });',
+	);
+	expectClean(
+		"apps/cli/src/modes/acp-host.ts",
+		'spawn(request.command, request.args, { env: resolveAcpEnvironment(this.env, requestEnv) });',
+	);
+	expectClean("packages/acp-adapter/src/environment.ts", 'const ELECTRON_NODE_MODE_VARIABLE = "ELECTRON_RUN_AS_NODE";');
+	expectViolation("packages/acp-adapter/src/process.ts", 'const ELECTRON_NODE_MODE_VARIABLE = "ELECTRON_RUN_AS_NODE";');
 	expectViolation(
 		"packages/coding-agent/src/core/exec.ts",
 		'const options = { stdio: "ignore" }; spawn(process.execPath, ["-e", "x"], options);',

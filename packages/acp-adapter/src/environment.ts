@@ -40,7 +40,25 @@ function readEnv(env: NodeJS.ProcessEnv, name: string): string | undefined {
 	return match ? env[match] : undefined;
 }
 
-/** Build the minimal environment exposed to an external ACP agent. */
+/**
+ * Electron's switch that makes an Electron binary run as Node. It describes how
+ * the host was launched, not how an external agent or its commands should start,
+ * so it is never forwarded, even when a plugin manifest or a terminal request
+ * declares it. Windows environment names are case-insensitive.
+ */
+const ELECTRON_NODE_MODE_VARIABLE = "ELECTRON_RUN_AS_NODE";
+
+function isNodeModeSelector(name: string): boolean {
+	return process.platform === "win32"
+		? name.toUpperCase() === ELECTRON_NODE_MODE_VARIABLE
+		: name === ELECTRON_NODE_MODE_VARIABLE;
+}
+
+/**
+ * Build the minimal environment exposed to an external ACP agent and the
+ * commands it runs: allowlisted host values plus explicitly declared values,
+ * never the Electron Node-mode selector.
+ */
 export function resolveAcpEnvironment(
 	inherited: NodeJS.ProcessEnv = process.env,
 	declared: Record<string, string> = {},
@@ -50,6 +68,8 @@ export function resolveAcpEnvironment(
 		const value = readEnv(inherited, name);
 		if (typeof value === "string") resolved[name] = value;
 	}
-	Object.assign(resolved, declared);
+	for (const [name, value] of Object.entries(declared)) {
+		if (!isNodeModeSelector(name)) resolved[name] = value;
+	}
 	return resolved;
 }

@@ -23,4 +23,16 @@ describe("ACP agent environment", () => {
 		});
 		expect(resolved).not.toHaveProperty("STEP_ACP_HOST_SECRET");
 	});
+
+	it("never forwards the Electron Node-mode selector, inherited or declared", () => {
+		const resolved = resolveAcpEnvironment(
+			{ PATH: "/trusted/bin", ELECTRON_RUN_AS_NODE: "1" },
+			{ ELECTRON_RUN_AS_NODE: "1", CUSTOM_AGENT_VALUE: "yes" },
+		);
+		expect(resolved).toEqual({ PATH: "/trusted/bin", CUSTOM_AGENT_VALUE: "yes" });
+	});
+
+	it.runIf(process.platform === "win32")("matches the selector case-insensitively on Windows", () => {
+		expect(resolveAcpEnvironment({}, { electron_run_as_node: "1", Path: "C:\\bin" })).toEqual({ Path: "C:\\bin" });
+	});
 });
