@@ -33,7 +33,11 @@ Options:
 - `--agent <id>`: installed plugin agent in `plugin-id:agent-id` form.
 - `--list-agents`: list discovered plugin agents without starting a process.
 - `--mode <text|json>`: output channel. Default: `text`.
-- `--approval <confirm|allow|deny>`: permission policy. Default: `confirm`; non-interactive runs fail closed to `deny`.
+- `--approval <confirm|allow|deny|delegate>`: permission policy. Default: `confirm`; non-interactive runs fail closed to `deny`. `delegate` hands each decision to the launching process (see below).
+- `--permission-dir <dir>`: delegation directory. Required with `--approval delegate`, `--list-permissions`, and `--decide`.
+- `--permission-timeout <seconds>`: reject undecided delegated requests after this time. Default: `600`.
+- `--list-permissions`: print pending delegated requests in `--permission-dir` as a JSON array and exit.
+- `--decide <request-id> <decision>`: answer a delegated request and exit. `decision` is `allow`, `allow_always`, `reject`, `reject_always`, `cancel`, or an exact `optionId` offered by the agent.
 - `--help`: print usage.
 
 A prompt is the positional arguments joined with spaces. If no prompt is supplied and stdin is piped, StepCode reads the prompt from stdin. Agent diagnostics are written to stderr. In JSON mode, stdout contains only JSONL events.
@@ -46,9 +50,29 @@ When plugin discovery is incomplete, text mode writes warnings to stderr and doe
 - Agent processes and terminal callbacks receive a minimal environment allowlist plus explicitly declared values. Host API keys and tokens are not inherited automatically.
 - File callbacks are restricted to the workspace roots. Paths are resolved and checked with real-path-aware containment before reading or writing.
 - Terminal callbacks inherit the same workspace restriction and environment policy. The host can deny unsupported operations.
-- Permission requests select only options offered by the agent. `allow` prefers `allow_once`; `deny` prefers `reject_once`; `confirm` asks the user and defaults to rejection.
+- Permission requests select only options offered by the agent. `allow` prefers `allow_once`; `deny` prefers `reject_once`; `confirm` asks the user and defaults to rejection; `delegate` waits for the launching process and rejects on timeout.
 - Aborting a prompt sends `session/cancel`, rejects pending protocol work, and terminates the child process if it does not exit within the teardown budget.
 - Closing is idempotent. Late process events cannot publish into a replacement session.
+
+## Delegated approval
+
+`confirm` needs a TTY, so an automated caller — typically a parent coding agent that runs `step acp` as a subprocess — cannot answer it, and the external agent's work is denied. `--approval delegate` keeps StepCode as the permission authority but lets the caller make each decision:
+
+```bash
+# 1. Start the session (in the background from the caller's point of view).
+step acp --agent antigravity-acp:antigravity --mode json \
+  --approval delegate --permission-dir .acp-perm --permission-timeout 600 "Run the focused tests"
+
+# 2. Inspect pending requests.
+step acp --permission-dir .acp-perm --list-permissions
+
+# 3. Answer one.
+step acp --permission-dir .acp-perm --decide <request-id> allow
+```
+
+Every agent `session/request_permission` call and every host file-write or terminal callback becomes a pending request `{ requestId, type, summary, options, details, createdAt, expiresAt }` in `<dir>/pending/`. In JSON mode stdout also carries `permission_request` and `permission_decided` events in the same JSONL stream as `session_update`; in text mode they are reported on stderr. Decisions are written to `<dir>/decisions/` and both files are removed once applied.
+
+Requests that are not answered within `--permission-timeout` are rejected, and aborting the session stops the wait, so a delegated session never hangs indefinitely. The caller is responsible for its decisions: delegation is not a sandbox, and approved commands run with the user's OS permissions.
 
 ## External-agent plugins
 
