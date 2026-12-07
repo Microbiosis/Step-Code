@@ -13,7 +13,7 @@ description: 排查 StepCode ACP 插件在任意任务中的权限拒绝、认�
 
 | 最后现象 | 含义 | 处理 |
 |---|---|---|
-| `permission check failed`、`approved=false`、`user denied permission`、`CancelCascadeInvocation` | 权限请求被拒绝，会话取消 | 交互终端手动允许，或可信任务使用 `--approval allow` |
+| `permission check failed`、`approved=false`、`user denied permission`、`CancelCascadeInvocation` | 权限请求被拒绝，会话取消 | 子进程调用用 `--approval delegate` 交给调用方决定；交互终端手动允许；可信任务可用 `--approval allow` |
 | `Authentication required` | 外部 Agent 未登录或凭据失效 | 执行对应 Agent 的登录命令 |
 | 进程退出、连接关闭、JSON-RPC 错误 | 命令、环境或协议问题 | 检查 stderr、命令路径和 Agent 日志 |
 | 只显示开头、没有最终回复，但进程正常结束 | 可能只是展示截断 | 将完整输出保存到文件后检查 |
@@ -38,7 +38,8 @@ step acp --agent <plugin-id>:<agent-id> --cwd <workspace> "<prompt>"
 
 - `--cwd <path>`：工作目录和项目插件发现根。
 - `--workspace <path>`：额外允许的工作区，可重复。
-- `--approval confirm|allow|deny`：权限策略，默认 `confirm`。
+- `--approval confirm|allow|deny|delegate`：权限策略，默认 `confirm`。
+- `--permission-dir <dir>`、`--permission-timeout <秒>`：委托审批的目录和超时。
 - `--mode text|json`：输出模式，默认 `text`。
 
 ## 权限拒绝：任何工具都可能触发
@@ -62,15 +63,39 @@ step acp --agent <plugin-id>:<agent-id> --cwd <workspace> "<prompt>"
 
 处理方式：
 
-1. 在真实交互终端运行 `step acp`，出现权限提示时手动允许。
-2. 只有在用户明确批准且工作区可信时，才使用：
+1. 由另一个 Agent（例如 StepCode 主 Agent）通过子进程调用时，使用委托审批，让调用方逐条决定（见下一节）。
+2. 在真实交互终端运行 `step acp`，出现权限提示时手动允许。
+3. 只有在用户明确批准且工作区可信时，才使用：
    ```bash
    step acp --agent <plugin-id>:<agent-id> --approval allow "<prompt>"
    ```
-3. `--approval allow` 会自动批准所有权限请求，不应在不可信仓库中默认使用。
+   `--approval allow` 会自动批准所有权限请求，不应在不可信仓库中默认使用。
 4. 不要用其他命令或脚本绕过权限拒绝。
 
 注意：`--approval` 是 StepCode 宿主参数，不是 `agy` 或其他外部 Agent 的参数。安装内置插件不会改变默认权限策略。
+
+## 委托审批：由主 Agent 处理权限请求
+
+`--approval delegate` 让 StepCode 把每个权限请求（Agent 的工具确认、宿主的文件写入和终端回调）交给启动它的进程决定，而不是因为没有 TTY 直接拒绝。
+
+1. 后台启动会话（主 Agent 用 run_command 的 run_in_background）：
+   ```bash
+   step acp --agent <plugin-id>:<agent-id> --cwd <workspace> --mode json \
+     --approval delegate --permission-dir <dir> --permission-timeout 600 "<prompt>" > <out.jsonl>
+   ```
+2. 读取输出或轮询待决请求：
+   ```bash
+   step acp --permission-dir <dir> --list-permissions
+   ```
+   JSON 模式的输出流里会出现 `permission_request` 事件，包含 `requestId`、`summary`（命令或操作）、`options` 和 `details`。
+3. 根据用户授权和工作区可信度做决定：
+   ```bash
+   step acp --permission-dir <dir> --decide <requestId> allow|allow_always|reject|reject_always|cancel
+   ```
+4. 输出流中的 `permission_decided` 事件确认结果；最后的 `stop` 事件表示会话结束。
+
+超过 `--permission-timeout` 未决定的请求按拒绝处理，会话不会无限挂起。拿不准的操作应先问用户，不要为了跑通任务一律批准。
+
 
 ## 认证问题
 
@@ -104,7 +129,7 @@ mcode login
 step acp \
   --agent <plugin-id>:<agent-id> \
   --cwd <workspace> \
-  --approval <confirm|allow> \
+  --approval <confirm|allow|delegate> \
   "<prompt>" > <output.txt> 2> <stderr.txt>
 ```
 
